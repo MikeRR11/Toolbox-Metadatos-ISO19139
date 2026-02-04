@@ -1,93 +1,84 @@
-# Generación Automática de Metadato PDF - Orto  
+# Generación de PDF de Metadatos — PDF_Orto.py
+
+Resumen
+-------
+PDF_Orto.py automatiza la generación de metadatos para ortoimágenes (raster) y produce:
+- Metadato en formato XML (ISO 19139 / ESRI).
+- Miniatura (thumbnail) en PNG.
+- Documento PDF profesional con el metadato formateado.
+
+El script está diseñado para integrarse con ArcGIS (ArcPy / ArcGIS Pro) y usa ReportLab para la exportación a PDF.
 
 
+Requisitos
+---------
+- Python 3.x (entorno de ArcGIS Pro).
+- ArcGIS Pro con soporte ArcPy.
+- Paquete reportlab (instalable mediante pip dentro del entorno de ArcGIS Pro si es necesario).
+- Permisos para leer/escribir en las rutas de entrada/salida.
 
-## Getting started
+Instalación rápida
+------------------
+1. Abrir Python de ArcGIS Pro (Python Command Prompt o administración del entorno).
+2. Instalar reportlab:
+   pip install reportlab
+3. Colocar PDF_Orto.py en el proyecto de ArcGIS o en la carpeta de herramientas.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+Descripción de funciones principales
+------------------------------------
+- generate_metadata(): Punto de entrada que obtiene parámetros desde ArcGIS (raster, carpeta salida, flag layout) y orquesta todo el flujo.
+- generar_thumbnail(input_layer, output_folder, usar_layout_existente): Crea un thumbnail PNG con ArcGIS Pro, puede usar un layout existente o crear uno temporal.
+- importar_y_exportar_metadatos(ruta_raster, ruta_xml_salida, ruta_thumbnail): Sincroniza metadatos del ráster, establece thumbnail y exporta XML en formato ISO19139_GML32.
+- convert_esri_metadata_to_pdf(xml_path, xml_path2, output_pdf_path, thumbnail_path): Parsea XML (ISO y Esri), extrae información y genera un PDF con diseño profesional usando ReportLab.
+- Utilidades: parse_filename, format_proper_name, get_spatial_info, validate_inputs, normalizar, setup_namespaces.
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+Uso (modo toolbox / línea de comandos)
+-------------------------------------
+Desde ArcGIS Tool (o ejecutable dentro de ArcGIS Pro):
+- Parámetros esperados:
+  0. raster_path  — Ruta del ráster de entrada (Raster Layer)
+  1. output_folder — Carpeta destino para XML, PNG y PDF
+  2. usar_layout_existente — "true" / "false" (usar primer layout del proyecto si existe)
 
-## Add your files
+Ejemplo (desde ArcGIS Pro script tool):
+- raster_path: C:\Datos\Orto\Orto10_66045000_20200621.tif
+- output_folder: C:\Salida\Metadatos
+- usar_layout_existente: true
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+Salida
+------
+- {raster_name}.xml  → metadatos exportados (ISO19139_GML32)
+- {raster_name}_thumbnail.png → miniatura generada
+- {raster_name}.pdf → documento PDF final con metadatos
 
-```
-cd existing_repo
-git remote add origin https://gitlab.igac.gov.co/dgig/cartografia/generacion-automatica-de-metadato-pdf-orto.git
-git branch -M main
-git push -uf origin main
-```
+Consejos de configuración y personalización
+-------------------------------------------
+- Ajustar ORGANIZATION_INFO y KEYWORDS dentro de PDF_Orto.py para alinear con la organización.
+- GSD → escalas definidas en GSD_TO_ESCALA pueden ampliarse.
+- Para tamaños o estilos diferentes del PDF, modificar estilos ReportLab en convert_esri_metadata_to_pdf.
 
-## Integrate with your tools
+Comprobación y resolución de problemas
+--------------------------------------
+- Verificar que ArcGIS Pro esté abierto y el proyecto actual contenga los elementos necesarios cuando se usa "CURRENT".
+- Si reportlab no está presente, instalarlo en el entorno de ArcGIS Pro.
+- Revisar mensajes y advertencias en la consola de ArcGIS (arcpy.AddMessage / AddWarning / AddError).
+- Validar rutas y permisos (lectura/escritura) en carpeta de salida.
 
-- [ ] [Set up project integrations](https://gitlab.igac.gov.co/dgig/cartografia/generacion-automatica-de-metadato-pdf-orto/-/settings/integrations)
+Buenas prácticas
+---------------
+- Ejecutar pruebas con datasets pequeños antes de procesar lotes grandes.
+- Mantener copias de seguridad del XML y thumbnails si se requiere auditoría.
+- Registrar (log) ejecuciones periódicas para trazabilidad.
 
-## Collaborate with your team
+Elaboró / Modificó
+---------------------
+- Michael Andres Rojas Rivera
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+Contraseña
+---------------------
+- PDF_ORTO_DGIG2026
 
-## Test and Deploy
+Registro de cambios (summary)
+-----------------------------
+- v1.0 — Documento README inicial que describe uso, dependencias y flujo del script PDF_Orto.py.
 
-Use the built-in continuous integration in GitLab.
-
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
