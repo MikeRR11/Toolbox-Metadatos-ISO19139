@@ -33,12 +33,14 @@ def test_analizar_proponer_generar_validar(cliente, datos):
     p = cliente.post("/api/proponer", json=datos).json()
     assert p["nombre"] == "Orto10_15759006_20250225" and p["escala"] == "1:1.000"
 
-    r = cliente.post("/api/generar", json={**datos, "miniatura": True})
+    r = cliente.post("/api/generar", json={**datos, "miniatura": True, "pdf": True})
     assert r.status_code == 200, r.text
     r = r.json()
     assert r["reporte"]["valido"] and r["reporte"]["valido_xsd"]
     assert Path(r["ruta_xml"]).is_file() and r["xml"].startswith("<?xml")
     assert cliente.get("/api/miniatura", params={"ruta": r["ruta_miniatura"]}).headers["content-type"] == "image/png"
+    assert cliente.get("/api/pdf", params={"ruta": r["ruta_pdf"]}).headers["content-type"] == "application/pdf"
+    assert cliente.get("/api/pdf", params={"ruta": r["ruta_xml"]}).status_code == 404
 
     v = cliente.post("/api/validar", json={"ruta": r["ruta_xml"]}).json()
     assert v["valido"]
@@ -70,3 +72,32 @@ def test_explorador_y_proteccion_local(cliente, datos):
     assert cliente.get("/api/explorar", params={"ruta": "", "tipo": "carpeta"}).json()["carpetas"]
     assert cliente.get("/api/opciones", headers={"host": "sitio-externo.example"}).status_code == 403
     assert cliente.post("/api/analizar", json={}, headers={"origin": "https://sitio-externo.example"}).status_code == 403
+
+
+def test_flujo_modificar_y_solo_pdf(cliente, datos):
+    """Generar -> modificar el XML -> guardar -> generar solo el PDF."""
+    r = cliente.post("/api/generar", json=datos).json()
+    assert r["ruta_pdf"] is None
+    leido = cliente.post("/api/xml/leer", json={"ruta": r["ruta_xml"]}).json()
+    assert leido["xml"] == r["xml"] and leido["reporte"]["valido"] and leido["ruta_pdf"] is None
+
+    mal = cliente.post("/api/xml/guardar", json={"ruta": r["ruta_xml"], "contenido": "<gmd:MD_Metadata>"})
+    assert mal.status_code == 422 and "mal formado" in mal.json()["detalle"]
+    assert Path(r["ruta_xml"]).read_text(encoding="utf-8") == r["xml"]  # no se tocó el archivo
+
+    editado = r["xml"].replace("Ortoimagen. Departamento", "Ortoimagen corregida. Departamento", 1)
+    assert editado != r["xml"]
+    g = cliente.post("/api/xml/guardar", json={"ruta": r["ruta_xml"], "contenido": editado}).json()
+    assert g["reporte"]["valido"] and "corregida" in Path(r["ruta_xml"]).read_text(encoding="utf-8")
+
+    sin_raster = cliente.post("/api/xml/pdf", json={"ruta": r["ruta_xml"]}).json()
+    assert sin_raster["advertencias"] and Path(sin_raster["ruta_pdf"]).is_file()
+    p = cliente.post("/api/xml/pdf", json={"ruta": r["ruta_xml"], "raster": datos["raster"]}).json()
+    assert not p["advertencias"] and p["ruta_pdf"] == str(Path(r["ruta_xml"]).with_suffix(".pdf"))
+    from pypdf import PdfReader
+    texto = "\n".join(pg.extract_text() for pg in PdfReader(p["ruta_pdf"]).pages)
+    assert "Ortoimagen corregida" in texto and "Number of Bands 3" in texto
+    assert cliente.get("/api/pdf", params={"ruta": p["ruta_pdf"]}).status_code == 200
+
+    assert cliente.post("/api/xml/pdf", json={"ruta": datos["raster"]}).status_code == 404
+    assert cliente.post("/api/xml/guardar", json={"ruta": datos["raster"], "contenido": editado}).status_code == 404

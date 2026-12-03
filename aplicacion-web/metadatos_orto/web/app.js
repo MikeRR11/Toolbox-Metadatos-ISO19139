@@ -263,21 +263,73 @@ function pintarReporte(rep) {
     : `<p class="tenue">Sin errores ni advertencias: cumple los XSD oficiales, las listas de códigos y las reglas condicionales de ISO 19115.</p>`;
   return `<div class="veredicto">${sello}<span class="tenue">${detalle}</span></div>${tabla}`;
 }
+// Editor del XML: validar, guardar cambios y generar solo el PDF. Lo usan el resultado y «Abrir un XML».
+function montarEditor(caja, r, raster) {
+  caja.innerHTML = `<details open class="editor"><summary>Ver y modificar el XML</summary>
+      <textarea class="xml" spellcheck="false" aria-label="XML del metadato"></textarea>
+      <div class="acciones-linea">
+        <button type="button" class="sec" data-a="validar">Validar</button>
+        <button type="button" class="sec" data-a="guardar" disabled>Guardar cambios</button>
+        <button type="button" data-a="pdf">Generar solo el PDF</button>
+        <a class="boton sec oculto" target="_blank" rel="noopener" data-a="ver">Ver PDF</a>
+        <button type="button" class="sec" data-a="copiar">Copiar XML</button>
+        <span class="tenue" data-a="estado"></span></div>
+      <div class="reporte-editor"></div></details>`;
+  const area = $("textarea", caja), est = $('[data-a="estado"]', caja), rep = $(".reporte-editor", caja);
+  const b = (a) => $(`[data-a="${a}"]`, caja);
+  let guardado = r.xml;
+  area.value = r.xml;
+  const verPdf = (ruta) => {
+    b("ver").href = `/api/pdf?ruta=${encodeURIComponent(ruta)}&t=${Date.now()}`;
+    b("ver").classList.remove("oculto");
+  };
+  if (r.ruta_pdf) verPdf(r.ruta_pdf);
+  const pendiente = () => area.value !== guardado;
+  area.addEventListener("input", () => {
+    b("guardar").disabled = !pendiente();
+    estado(est, pendiente() ? "Hay cambios sin guardar." : "");
+  });
+  const accion = async (boton, texto, f) => {
+    ocupado(boton, true); estado(est, texto);
+    try { await f(); } catch (e) { estado(est, e.message, "fallo"); } finally { ocupado(boton, false); b("guardar").disabled = !pendiente(); }
+  };
+  b("validar").addEventListener("click", (e) => accion(e.target, "Validando…", async () => {
+    const v = await api("/api/validar", { contenido: area.value });
+    rep.innerHTML = pintarReporte(v);
+    estado(est, pendiente() ? "Validado sin guardar." : "");
+  }));
+  const guardar = async () => {
+    const g = await api("/api/xml/guardar", { ruta: r.ruta_xml, contenido: area.value });
+    guardado = area.value;
+    rep.innerHTML = pintarReporte(g.reporte);
+    estado(est, "Cambios guardados. El PDF anterior, si existe, no se actualiza hasta generarlo de nuevo.");
+  };
+  b("guardar").addEventListener("click", (e) => accion(e.target, "Guardando…", guardar));
+  b("pdf").addEventListener("click", (e) => accion(e.target, "Generando el PDF…", async () => {
+    if (pendiente()) {
+      if (!confirm("Hay cambios sin guardar en el XML.\n\n¿Guardarlos y generar el PDF con ellos?")) return estado(est, "Hay cambios sin guardar.");
+      await guardar();
+    }
+    const p = await api("/api/xml/pdf", { ruta: r.ruta_xml, raster: (typeof raster === "function" ? raster() : raster) || "" });
+    verPdf(p.ruta_pdf);
+    estado(est, `PDF generado: ${p.ruta_pdf}${p.advertencias.length ? " — " + p.advertencias.join(" ") : ""}`);
+  }));
+  b("copiar").addEventListener("click", async (e) => { await navigator.clipboard.writeText(area.value); e.target.textContent = "Copiado"; });
+}
 function pintarResultado(r) {
   const caja = $("#resultado");
   const avisos = r.advertencias.map((a) => `<p class="aviso">${esc(a)}</p>`).join("");
   const mini = r.ruta_miniatura ? `<img class="mini" alt="Miniatura de la ortoimagen" src="/api/miniatura?ruta=${encodeURIComponent(r.ruta_miniatura)}&t=${Date.now()}">` : "";
   caja.innerHTML = `<h2>Metadato generado</h2>
     <div class="dos-col"><div>
-      <p class="rutas">${esc(r.ruta_xml)}${r.ruta_miniatura ? `<br>${esc(r.ruta_miniatura)}` : ""}</p>
+      <p class="rutas">${esc(r.ruta_xml)}${r.ruta_miniatura ? `<br>${esc(r.ruta_miniatura)}` : ""}${r.ruta_pdf ? `<br>${esc(r.ruta_pdf)}` : ""}</p>
       ${pintarReporte(r.reporte)}${avisos}
-      <div class="acciones-linea"><button type="button" class="sec" id="btn-abrir">Abrir carpeta de salida</button>
-        <button type="button" class="sec" id="btn-copiar">Copiar XML</button></div>
+      <div class="acciones-linea"><button type="button" class="sec" id="btn-abrir">Abrir carpeta de salida</button></div>
     </div>${mini}</div>
-    <details open><summary>Ver XML</summary><pre class="xml"></pre></details>`;
-  $("pre.xml", caja).textContent = r.xml;
+    <div class="caja-editor"></div>`;
+  const raster = form.elements.raster.value.trim();
+  montarEditor($(".caja-editor", caja), r, raster);
   $("#btn-abrir").addEventListener("click", () => api("/api/abrir", { ruta: r.ruta_xml }).catch((e) => alert(e.message)));
-  $("#btn-copiar").addEventListener("click", async (e) => { await navigator.clipboard.writeText(r.xml); e.target.textContent = "Copiado"; });
   caja.classList.remove("oculto");
   caja.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -307,8 +359,9 @@ $("#btn-validar").addEventListener("click", async (e) => {
   const est = $("#estado-validar"), caja = $("#resultado-validar");
   ocupado(e.target, true); estado(est, "Validando…");
   try {
-    const rep = await api("/api/validar", { ruta: $("#ruta-xml").value.trim() });
-    caja.innerHTML = `<h2>Resultado de la validación</h2>${pintarReporte(rep)}`;
+    const r = await api("/api/xml/leer", { ruta: $("#ruta-xml").value.trim() });
+    caja.innerHTML = `<h2>Resultado de la validación</h2><p class="rutas">${esc(r.ruta_xml)}</p>${pintarReporte(r.reporte)}<div class="caja-editor"></div>`;
+    montarEditor($(".caja-editor", caja), r, () => $("#raster-xml").value.trim());
     caja.classList.remove("oculto"); estado(est, "");
   } catch (err) { estado(est, err.message, "fallo"); caja.classList.add("oculto"); } finally { ocupado(e.target, false); }
 });

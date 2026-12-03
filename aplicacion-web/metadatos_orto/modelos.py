@@ -268,6 +268,7 @@ class Solicitud(BaseModel):
     # --- Miniatura ---
     miniatura: bool = False
     forzar_miniatura: bool = False
+    pdf: bool = False
 
     @field_validator("categorias")
     @classmethod

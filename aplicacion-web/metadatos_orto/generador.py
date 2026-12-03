@@ -41,6 +41,7 @@ class Propuesta:
 class Resultado:
     ruta_xml: Path
     ruta_miniatura: Path | None
+    ruta_pdf: Path | None
     xml: bytes
     reporte: Reporte
     propuesta: Propuesta
@@ -137,4 +138,14 @@ def generar(s: Solicitud) -> Resultado:
     )
     xml = serializar(construir(ctx))
     ruta_xml.write_bytes(xml)
-    return Resultado(ruta_xml, ruta_miniatura, xml, validar_xml(xml), p, adv)
+
+    ruta_pdf = None
+    if s.pdf:
+        try:
+            from .pdf import generar_pdf
+            ruta_pdf = generar_pdf(xml, carpeta / f"{base}.pdf", p.raster, ruta_miniatura)
+        except PermissionError:
+            adv.append(f"No se pudo escribir {base}.pdf: ciérrelo si está abierto en otro programa y genere de nuevo.")
+        except Exception as e:
+            adv.append(f"No se pudo generar el PDF ({e}); el metadato XML sí se generó.")
+    return Resultado(ruta_xml, ruta_miniatura, ruta_pdf, xml, validar_xml(xml), p, adv)

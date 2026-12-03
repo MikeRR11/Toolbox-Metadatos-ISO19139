@@ -14,7 +14,7 @@
   </div>
   <nav class="pestanas" role="tablist">
     <button role="tab" aria-selected="true" data-vista="generar">Generar metadato</button>
-    <button role="tab" aria-selected="false" data-vista="validar">Validar un XML</button>
+    <button role="tab" aria-selected="false" data-vista="validar">Abrir un XML</button>
   </nav>
   <span class="local" title="El servidor solo escucha en 127.0.0.1; ningún archivo sale de este equipo">● Solo en este equipo</span>
 </header>
@@ -185,6 +185,8 @@
       <label class="casilla"><input name="identificador_uuid" type="checkbox"> Usar un UUID como identificador del metadato (como GeoNetwork/ICDE) en lugar del nombre del archivo</label>
       <label class="casilla"><input name="miniatura" type="checkbox"> Generar miniatura PNG junto al XML</label>
       <p class="ayuda" id="aviso-miniatura"></p>
+      <label class="casilla"><input name="pdf" type="checkbox"> Generar también el metadato en PDF</label>
+      <p class="ayuda">El PDF usa el mismo diseño de los metadatos PDF de GDB y MDT e incluye la miniatura si se genera.</p>
     </div>
   </details>
 
@@ -202,13 +204,18 @@
 <section id="vista-validar" class="vista oculto">
   <div class="bloque abierto">
     <div class="cuerpo">
-      <h2>Validar un XML ISO 19139 existente</h2>
+      <h2>Abrir un XML ISO 19139 existente: validar, modificar y generar su PDF</h2>
       <p class="ayuda">Se comprueba contra los XSD oficiales de ISO 19139 y GML 3.2.1 incluidos en la aplicación, contra las listas de códigos oficiales y contra las reglas condicionales de ISO 19115. Sirve para cualquier registro, por ejemplo los descargados del ICDE.</p>
       <label class="campo">Archivo XML
         <span class="ruta"><input id="ruta-xml" type="text" placeholder="D:\metadatos\registro.xml" spellcheck="false">
           <button type="button" class="sec" data-examinar="xml" data-para="#ruta-xml">Examinar…</button></span>
       </label>
-      <div class="acciones-linea"><button type="button" id="btn-validar">Validar</button><span id="estado-validar" class="tenue"></span></div>
+      <label class="campo">Ortoimagen del metadato <small>opcional, solo para el PDF</small>
+        <span class="ruta"><input id="raster-xml" type="text" placeholder="D:\proyecto\ortoimagen.tif" spellcheck="false">
+          <button type="button" class="sec" data-examinar="raster" data-para="#raster-xml">Examinar…</button></span>
+      </label>
+      <p class="ayuda">Con la ortoimagen, el PDF incluye las propiedades del ráster (bandas, compresión, pirámides) y su extensión en el sistema de coordenadas.</p>
+      <div class="acciones-linea"><button type="button" id="btn-validar">Abrir y validar</button><span id="estado-validar" class="tenue"></span></div>
     </div>
   </div>
   <section id="resultado-validar" class="resultado oculto" aria-live="polite"></section>

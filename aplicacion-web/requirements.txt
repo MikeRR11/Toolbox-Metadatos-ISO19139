@@ -7,3 +7,4 @@ pyogrio>=0.9
 lxml>=5.0
 numpy>=1.26
 pillow>=10.0
+reportlab>=4.0

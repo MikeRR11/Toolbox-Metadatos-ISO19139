@@ -176,6 +176,16 @@ def api_miniatura(ruta: str):
     return FileResponse(archivo, media_type="image/png")
 
 
+@app.get("/api/pdf")
+def api_pdf(ruta: str):
+    """Sirve el PDF recién generado para verlo en el navegador."""
+    archivo = Path(ruta)
+    # solo PDF de metadatos: los que están junto al XML del mismo nombre
+    if archivo.suffix.lower() != ".pdf" or not archivo.is_file() or not archivo.with_suffix(".xml").is_file():
+        raise ErrorApi("PDF no encontrado.", 404)
+    return FileResponse(archivo, media_type="application/pdf", content_disposition_type="inline", filename=archivo.name)
+
+
 # ------------------------------------------------------------------ análisis y generación
 class PeticionAnalisis(BaseModel):
     raster: str = ""
@@ -218,6 +228,7 @@ def api_proponer(s: Solicitud):
 def api_generar(s: Solicitud):
     r = _traducir_errores(lambda: generar(s))
     return {"ruta_xml": str(r.ruta_xml), "ruta_miniatura": str(r.ruta_miniatura) if r.ruta_miniatura else None,
+            "ruta_pdf": str(r.ruta_pdf) if r.ruta_pdf else None,
             "xml": r.xml.decode("utf-8"), "reporte": r.reporte.como_dict(), "advertencias": r.advertencias,
             "calculado": _calculado(r.propuesta)}
 
@@ -235,6 +246,82 @@ def api_validar(p: PeticionValidar):
     if not p.ruta.strip() or not archivo.is_file():
         raise ErrorApi("Indique la ruta de un archivo XML existente.", 404)
     return validar_xml(archivo).como_dict()
+
+
+def _archivo_xml(ruta: str) -> Path:
+    archivo = Path(ruta.strip())
+    if not ruta.strip() or archivo.suffix.lower() != ".xml" or not archivo.is_file():
+        raise ErrorApi("Indique la ruta de un archivo XML existente.", 404)
+    return archivo
+
+
+def _raiz_xml(contenido: bytes):
+    from lxml import etree
+    try:
+        return etree.fromstring(contenido)
+    except etree.XMLSyntaxError as e:
+        raise ErrorApi(f"El XML está mal formado: {e}") from e
+
+
+@app.post("/api/xml/leer")
+def api_xml_leer(p: PeticionRuta):
+    """Carga un metadato existente en el editor."""
+    archivo = _archivo_xml(p.ruta)
+    contenido = archivo.read_bytes()
+    pdf = archivo.with_suffix(".pdf")
+    return {"ruta_xml": str(archivo), "xml": contenido.decode("utf-8", errors="replace"),
+            "reporte": validar_xml(contenido).como_dict(), "ruta_pdf": str(pdf) if pdf.is_file() else None}
+
+
+class PeticionGuardar(BaseModel):
+    ruta: str
+    contenido: str
+
+
+@app.post("/api/xml/guardar")
+def api_xml_guardar(p: PeticionGuardar):
+    """Sobrescribe un XML existente con el texto editado (solo si está bien formado)."""
+    archivo = _archivo_xml(p.ruta)
+    contenido = p.contenido.encode("utf-8")
+    _raiz_xml(contenido)
+    try:
+        archivo.write_bytes(contenido)
+    except OSError as e:
+        raise ErrorApi(f"No se pudo guardar el archivo ({e}).") from e
+    return {"ruta_xml": str(archivo), "reporte": validar_xml(contenido).como_dict()}
+
+
+class PeticionPdf(BaseModel):
+    ruta: str
+    raster: str = ""
+
+
+@app.post("/api/xml/pdf")
+def api_xml_pdf(p: PeticionPdf):
+    """Genera solo el PDF a partir de un XML ya guardado (el metadato no se regenera)."""
+    from .pdf import NS, generar_pdf
+    archivo = _archivo_xml(p.ruta)
+    contenido = archivo.read_bytes()
+    raiz = _raiz_xml(contenido)
+    if not raiz.tag.endswith("}MD_Metadata"):
+        raise ErrorApi("El archivo no es un metadato ISO 19139 (la raíz no es gmd:MD_Metadata).")
+    advertencias = []
+    raster = None
+    if p.raster.strip():
+        raster = _traducir_errores(lambda: leer_raster(p.raster.strip()))
+    else:
+        advertencias.append("No se indicó la ortoimagen: el PDF no incluye las propiedades del ráster "
+                            "ni la extensión en su sistema de coordenadas.")
+    nombres = raiz.xpath("string(.//gmd:graphicOverview/gmd:MD_BrowseGraphic/gmd:fileName/gco:CharacterString)",
+                         namespaces=NS).strip()
+    candidatas = [archivo.parent / Path(nombres).name] if nombres else []
+    candidatas.append(archivo.with_name(f"{archivo.stem}_miniatura.png"))
+    miniatura = next((c for c in candidatas if c.is_file() and c.suffix.lower() in {".png", ".jpg", ".jpeg"}), None)
+    try:
+        ruta_pdf = generar_pdf(contenido, archivo.with_suffix(".pdf"), raster, miniatura)
+    except PermissionError as e:
+        raise ErrorApi("No se pudo escribir el PDF: ciérrelo si está abierto en otro programa.") from e
+    return {"ruta_pdf": str(ruta_pdf), "advertencias": advertencias, "con_miniatura": miniatura is not None}
 
 
 @app.get("/")

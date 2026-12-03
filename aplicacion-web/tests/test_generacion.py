@@ -165,3 +165,39 @@ def test_imagen_de_16_bits_y_cuatro_bandas(datos, tmp_path):
     _sin_errores(r.reporte)
     assert _x(r.xml, "//gmd:MD_Band/gmd:bitsPerValue/gco:Integer/text()") == ["16"] * 4
     assert _x(r.xml, "string((//gmd:MD_Band)[4]//gco:aName/gco:CharacterString)") == "Infrarrojo"
+
+
+def _texto_pdf(ruta):
+    from pypdf import PdfReader
+    return "\n".join(pagina.extract_text() for pagina in PdfReader(str(ruta)).pages)
+
+
+def test_pdf_minimo(datos):
+    assert generar(Solicitud(**datos)).ruta_pdf is None
+    r = generar(Solicitud(**{**datos, "pdf": True}))
+    assert r.ruta_pdf == r.ruta_xml.with_suffix(".pdf") and r.ruta_pdf.read_bytes().startswith(b"%PDF")
+    texto = _texto_pdf(r.ruta_pdf)
+    # mismas secciones y en el mismo orden que el PDF de los scripts de ArcGIS
+    secciones = ["Summary", "Description", "Credits", "Use limitations", "Extent", "Scale Range",
+                 "Topics and Keywords", "Citation", "Citation Contacts", "Locales", "Resource Details", "Extents",
+                 "Resource Points of Contacts", "Resource Constraints", "Spatial Reference",
+                 "Spatial Data Properties", "Spatial Data Content", "Lineage", "Distribution", "Metadata Details",
+                 "Metadata Contacts"]
+    posiciones = [texto.index(s, 0) for s in secciones]
+    assert all(texto.index(s, posiciones[i - 1] if i else 0) >= 0 for i, s in enumerate(secciones))
+    assert "Sogamoso" in texto and "9377" in texto and "Number of Bands 3" in texto
+    assert "Orto10_Metadato_15759006_20250225" in texto
+
+
+def test_pdf_completo_con_miniatura(datos, tmp_path):
+    datos.update(raster=str(crear_geotiff(tmp_path / "v.tif", vistas=True)), miniatura=True, pdf=True,
+                 proposito="Insumo para catastro <urbano> & rural.", credito="Equipo de vuelo",
+                 distribuidor={"organizacion": "Distribuciones Geo", "email": "d@ejemplo.co"})
+    r = generar(Solicitud(**datos))
+    assert not [a for a in r.advertencias if "PDF" in a]
+    from pypdf import PdfReader
+    lector = PdfReader(str(r.ruta_pdf))
+    assert len(lector.pages[0].images) == 1
+    texto = _texto_pdf(r.ruta_pdf)
+    assert "Insumo para catastro <urbano> & rural." in texto and "Distribuciones Geo" in texto
+    assert "Has Pyramids TRUE" in texto

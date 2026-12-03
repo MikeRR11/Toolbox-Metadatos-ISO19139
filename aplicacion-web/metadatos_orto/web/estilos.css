@@ -117,3 +117,8 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .exp-lista li button:hover, .exp-lista li button:focus-visible { background: var(--acento-suave); }
 .exp-lista .archivo { font-weight: 600; }
 .exp-lista .vacio { padding: 16px; color: var(--tenue); }
+a.boton { display: inline-block; font: inherit; border-radius: 6px; padding: 7px 14px; border: 1px solid var(--acento); text-decoration: none; white-space: nowrap; }
+a.boton.sec { background: transparent; color: var(--acento); font-weight: 500; }
+textarea.xml { width: 100%; min-height: 420px; font: 12.5px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre; overflow: auto; tab-size: 2; }
+.editor .acciones-linea { margin-top: 8px; flex-wrap: wrap; }
+.editor .reporte-editor:empty { display: none; }

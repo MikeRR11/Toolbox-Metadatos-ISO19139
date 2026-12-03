@@ -60,7 +60,7 @@ Opciones: `--puerto 9000` para cambiar el puerto, `--sin-navegador` para no abri
 6. **Calidad y linaje.** Declaración, pasos del proceso e informes de calidad (exactitud posicional,
    totalidad, consistencia…) con resultado cuantitativo o de conformidad.
 7. **Fechas, distribución e identificador.** Fechas de creación, publicación, revisión y del metadato;
-   formato; enlace de descarga; UUID como identificador; miniatura.
+   formato; enlace de descarga; UUID como identificador; miniatura; metadato en PDF.
 
 **Generar y validar metadato** escribe `Orto{GSD}_Metadato_{DIVIPOLA}_{fecha}.xml` en la carpeta de salida y
 muestra el resultado de la validación, las advertencias y el XML.
@@ -76,9 +76,33 @@ Es opcional. Si el TIFF tiene vistas reducidas (overviews) se usan y es inmediat
 imagen supera 150 megapíxeles, la aplicación avisa de que debe leer toda la imagen y pide confirmación antes
 de hacerlo (también puede generar el metadato sin miniatura).
 
+### Metadato en PDF
+
+Es opcional (casilla **Generar también el metadato en PDF**, en el paso 7). Se escribe junto al XML con el
+mismo nombre y extensión `.pdf`, y el resultado ofrece el botón **Ver PDF**. El documento conserva el diseño
+de los metadatos PDF que se generan con ArcGIS Pro para ortoimágenes, GDB y MDT (página A4, mismas secciones,
+rótulos y orden), pero se arma con ReportLab a partir del XML ISO 19139 y de la cabecera del ráster, sin
+ArcGIS. Incluye la miniatura cuando existe. Diferencias con el PDF de ArcGIS: no aparecen los parámetros
+internos de la geodatabase (XOrigin, XYScale, tolerancias…) ni «Source Type», porque solo existen en el
+formato de metadatos de ArcGIS; y cada sección de contacto muestra el contacto que le corresponde en el XML.
+
+Si ya tenía instalada la aplicación, vuelva a ejecutar `.\iniciar.bat` para instalar `reportlab`.
+
+### Flujo completo: generar, modificar y volver a sacar el PDF
+
+1. **Generar** el metadato (con o sin PDF) desde el formulario.
+2. **Modificar**: el XML generado queda en un editor dentro del resultado. Puede corregirlo ahí mismo,
+   pulsar **Validar** para comprobarlo sin guardar y **Guardar cambios** para sobrescribir el archivo (no se
+   guarda un XML mal formado). También puede cambiar el formulario y generar de nuevo.
+3. **Generar solo el PDF** a partir del XML tal como está guardado, sin regenerar el metadato.
+
+Lo mismo sirve para un metadato hecho otro día o editado en otro programa: la pestaña **Abrir un XML** lo
+carga en el mismo editor. Ahí la ortoimagen es opcional; si se indica, el PDF incluye las propiedades del
+ráster y la extensión en su sistema de coordenadas.
+
 ### Validar un XML existente
 
-La pestaña **Validar un XML** comprueba cualquier archivo ISO 19139, por ejemplo los descargados del ICDE.
+La pestaña **Abrir un XML** comprueba cualquier archivo ISO 19139, por ejemplo los descargados del ICDE.
 Desde la terminal:
 
 ```powershell
@@ -156,6 +180,7 @@ metadatos_orto/
   validador.py            XSD + listas de códigos + reglas ISO 19115
   raster.py  limite.py    lectura de cabeceras (rasterio, pyogrio, pyproj, shapely)
   miniatura.py            PNG a partir de las vistas reducidas
+  pdf.py                  Metadato en PDF (ReportLab), mismo diseño de los PDF de GDB y MDT
   textos.py  divipola.py  redacción en español y DIVIPOLA
   modelos.py  perfil.py   entradas del formulario y perfil de la organización
   datos/divipola.json     33 departamentos, 1 123 municipios, 7 834 centros poblados
