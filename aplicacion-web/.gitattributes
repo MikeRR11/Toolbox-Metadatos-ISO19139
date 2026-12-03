@@ -1,0 +1,4 @@
+*.bat text eol=crlf
+*.xsd -text
+referencia/*.xml -text
+metadatos_orto/esquemas/** -text

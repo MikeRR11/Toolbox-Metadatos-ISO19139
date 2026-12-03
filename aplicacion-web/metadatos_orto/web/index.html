@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metadatos ISO 19139 · Ortoimágenes</title>
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<header class="cabecera">
+  <div class="marca">
+    <h1>Metadatos ISO 19139</h1>
+    <p>Ortoimágenes · ejecución local, sin ArcGIS</p>
+  </div>
+  <nav class="pestanas" role="tablist">
+    <button role="tab" aria-selected="true" data-vista="generar">Generar metadato</button>
+    <button role="tab" aria-selected="false" data-vista="validar">Validar un XML</button>
+  </nav>
+  <span class="local" title="El servidor solo escucha en 127.0.0.1; ningún archivo sale de este equipo">● Solo en este equipo</span>
+</header>
+
+<main>
+<!-- ============================================================ GENERAR -->
+<section id="vista-generar" class="vista">
+<form id="formulario" novalidate autocomplete="off">
+
+  <details class="bloque" open>
+    <summary><span class="paso">1</span> Archivos</summary>
+    <div class="cuerpo">
+      <p class="ayuda">Los archivos se leen directamente del disco por su ruta; no se copian ni se suben. De la ortoimagen solo se lee la cabecera.</p>
+      <label class="campo">Ortoimagen (GeoTIFF) <span class="req">*</span>
+        <span class="ruta"><input name="raster" type="text" placeholder="D:\proyecto\orto.tif" spellcheck="false">
+          <button type="button" class="sec" data-examinar="raster" data-para="raster">Examinar…</button></span>
+      </label>
+      <label class="campo">Polígono límite del proyecto <span class="req">*</span>
+        <span class="ruta"><input name="limite" type="text" placeholder="D:\proyecto\limite.shp (shp, gpkg, geojson, kml o .gdb)" spellcheck="false">
+          <button type="button" class="sec" data-examinar="limite" data-para="limite">Examinar…</button></span>
+      </label>
+      <label class="campo oculto" id="campo-capa">Capa del límite
+        <select name="capa_limite"></select>
+      </label>
+      <label class="campo">Carpeta de salida <span class="req">*</span>
+        <span class="ruta"><input name="carpeta_salida" type="text" placeholder="D:\proyecto\metadatos" spellcheck="false">
+          <button type="button" class="sec" data-examinar="carpeta" data-para="carpeta_salida">Examinar…</button></span>
+      </label>
+      <div class="acciones-linea">
+        <button type="button" id="btn-analizar">Analizar archivos</button>
+        <span id="estado-analisis" class="tenue"></span>
+      </div>
+      <div id="analisis" class="analisis oculto"></div>
+    </div>
+  </details>
+
+  <details class="bloque" open>
+    <summary><span class="paso">2</span> Producto</summary>
+    <div class="cuerpo">
+      <div class="rejilla r3">
+        <label class="campo">Departamento <span class="req">*</span><select name="departamento"></select></label>
+        <label class="campo">Municipio<select name="municipio"><option value="">(todo el departamento)</option></select></label>
+        <label class="campo">Centro poblado<select name="centro_poblado"><option value="">(todo el municipio)</option></select></label>
+      </div>
+      <div class="rejilla r4">
+        <label class="campo">Fecha del vuelo <span class="req">*</span><input name="fecha_vuelo" type="date"></label>
+        <label class="campo">Fin del vuelo <small>si duró varios días</small><input name="fecha_vuelo_fin" type="date"></label>
+        <label class="campo">Sensor <span class="req">*</span><input name="sensor" type="text" placeholder="p. ej. UltraCam Eagle M3"></label>
+        <label class="campo">Nubes (%)<input name="nubes" type="number" min="0" max="100" step="0.1"></label>
+      </div>
+      <div class="acciones-linea">
+        <button type="button" class="sec" id="btn-proponer">Proponer nombre, título y textos</button>
+        <span class="tenue">Si deja estos campos vacíos se redactan automáticamente al generar.</span>
+      </div>
+      <div class="rejilla r2">
+        <label class="campo">Nombre del producto<input name="nombre_producto" type="text" placeholder="Orto{GSD}_{DIVIPOLA}_{AAAAMMDD}"></label>
+        <label class="campo">Escala aplicable (denominador)<input name="escala" type="number" min="1" step="1" placeholder="según el GSD"></label>
+      </div>
+      <label class="campo">Título<input name="titulo" type="text" placeholder="Ortoimagen. Departamento de … GSD … cm. Año …"></label>
+      <label class="campo">Resumen<textarea name="resumen" rows="4" placeholder="Se redacta con ubicación, área, GSD, escala, sensor y fecha del vuelo."></textarea></label>
+      <label class="campo">Propósito
+        <textarea name="proposito" rows="2" placeholder="Para qué se elaboró el producto."></textarea>
+        <button type="button" class="enlace" id="btn-proposito">Usar el texto del toolbox (IGAC)</button>
+      </label>
+      <div class="rejilla r2">
+        <label class="campo">Palabras clave de tema <small>separadas por coma</small>
+          <input name="palabras_clave" data-lista type="text" value="Ortoimagen, Ortofotomosaico, Ortofoto, Mosaico"></label>
+        <label class="campo">Nombres de las bandas <small>separados por coma; vacío = detectados</small>
+          <input name="nombres_bandas" data-lista type="text" placeholder="Rojo, Verde, Azul"></label>
+      </div>
+      <fieldset class="campo"><legend>Categorías temáticas ISO <span class="req">*</span></legend>
+        <div id="categorias" class="casillas"></div>
+      </fieldset>
+      <div class="rejilla r3">
+        <label class="campo">Estado<select name="estado"></select></label>
+        <label class="campo">Frecuencia de actualización<select name="frecuencia_mantenimiento"></select></label>
+        <label class="campo">Créditos <small>opcional</small><input name="credito" type="text" placeholder="Reconocimientos"></label>
+      </div>
+    </div>
+  </details>
+
+  <details class="bloque" open>
+    <summary><span class="paso">3</span> Organización <small>se guarda en el perfil</small></summary>
+    <div class="cuerpo">
+      <div class="contacto" data-prefijo="organizacion" data-obligatorio></div>
+      <label class="campo estrecho">Rol de la organización en la cita del producto<select name="rol_organizacion" data-roles></select></label>
+
+      <details class="sub">
+        <summary>Entidad contratante o propietaria <small>opcional; segunda parte responsable</small></summary>
+        <div class="contacto" data-prefijo="propietario"></div>
+        <label class="campo estrecho">Rol<select name="rol_propietario" data-roles></select></label>
+      </details>
+      <details class="sub">
+        <summary>Distribuidor <small>opcional; si se deja vacío es la misma organización</small></summary>
+        <div class="contacto" data-prefijo="distribuidor"></div>
+      </details>
+    </div>
+  </details>
+
+  <details class="bloque">
+    <summary><span class="paso">4</span> Licencia y restricciones</summary>
+    <div class="cuerpo">
+      <label class="campo estrecho">Plantilla de licencia
+        <select id="plantilla-licencia"><option value="">(texto propio)</option></select></label>
+      <label class="campo">Licencia / condiciones de uso<textarea name="licencia" rows="4" placeholder="Texto de la licencia o de las condiciones de uso del producto."></textarea></label>
+      <div class="rejilla r3">
+        <label class="campo">Restricción de acceso<select name="restriccion_acceso" data-restricciones></select></label>
+        <label class="campo">Restricción de uso<select name="restriccion_uso" data-restricciones></select></label>
+        <label class="campo">Clasificación de seguridad<select name="clasificacion_seguridad"></select></label>
+      </div>
+      <label class="campo">Otras restricciones <small>opcional</small><textarea name="otras_restricciones" rows="2"></textarea></label>
+      <label class="casilla"><input name="limitacion_escala" type="checkbox" checked> Incluir la limitación de uso por escala («Producto generado para escalas iguales o menores a …»)</label>
+    </div>
+  </details>
+
+  <details class="bloque">
+    <summary><span class="paso">5</span> Procesamiento</summary>
+    <div class="cuerpo">
+      <div class="rejilla r3">
+        <label class="campo">Método de remuestreo<select name="remuestreo"></select></label>
+        <label class="campo">Ciclos de compresión con pérdida <small>vacío = según el TIFF</small>
+          <input name="ciclos_compresion" type="number" min="0" step="1" placeholder="automático"></label>
+        <label class="campo">Nivel de procesamiento <small>opcional</small><input name="nivel_procesamiento" type="text" placeholder="p. ej. Ortorrectificado"></label>
+      </div>
+      <div class="casillas columnas">
+        <label class="casilla"><input name="triangulacion" type="checkbox" checked> Se realizó aerotriangulación</label>
+        <label class="casilla"><input name="parametros_transformacion" type="checkbox" checked> Hay parámetros de transformación disponibles</label>
+        <label class="casilla"><input name="calibracion_radiometrica" type="checkbox"> Hay datos de calibración radiométrica</label>
+        <label class="casilla"><input name="calibracion_camara" type="checkbox"> Hay certificado de calibración de la cámara</label>
+        <label class="casilla"><input name="distorsion_lente" type="checkbox"> Hay información de distorsión del lente</label>
+        <label class="casilla"><input name="distorsion_pelicula" type="checkbox"> Hay información de distorsión de la película</label>
+        <label class="casilla"><input name="puntos_control" type="checkbox"> Hay puntos de control / chequeo disponibles</label>
+      </div>
+      <label class="campo">Descripción de los puntos de control<input name="descripcion_puntos_control" type="text" placeholder="p. ej. 12 puntos GNSS posprocesados, RMSE 0,08 m"></label>
+      <label class="campo">Software / entorno de procesamiento <small>opcional</small><input name="software" type="text" placeholder="p. ej. Agisoft Metashape 2.1; Windows 11"></label>
+    </div>
+  </details>
+
+  <details class="bloque">
+    <summary><span class="paso">6</span> Calidad y linaje</summary>
+    <div class="cuerpo">
+      <label class="campo">Declaración de calidad / linaje
+        <textarea name="declaracion_calidad" rows="4" placeholder="Si se deja vacío se escribe una declaración descriptiva (producto, GSD, área, sensor, fecha y sistema de referencia) que no afirma ninguna aprobación."></textarea></label>
+      <label class="campo">Pasos del proceso <small>uno por línea</small>
+        <textarea name="pasos_proceso" data-pasos rows="3" placeholder="Aerotriangulación&#10;Ortorrectificación con MDT&#10;Mosaico y balance radiométrico"></textarea></label>
+      <div class="campo">
+        <span>Informes de calidad <small>opcional: exactitud posicional, totalidad, consistencia…</small></span>
+        <div id="informes"></div>
+        <button type="button" class="sec" id="btn-informe">+ Agregar informe de calidad</button>
+      </div>
+    </div>
+  </details>
+
+  <details class="bloque">
+    <summary><span class="paso">7</span> Fechas, distribución e identificador</summary>
+    <div class="cuerpo">
+      <div class="rejilla r4">
+        <label class="campo">Creación del producto <small>vacío = vuelo</small><input name="fecha_creacion" type="date"></label>
+        <label class="campo">Publicación<input name="fecha_publicacion" type="date"></label>
+        <label class="campo">Revisión<input name="fecha_revision" type="date"></label>
+        <label class="campo">Fecha del metadato <small>vacío = hoy</small><input name="fecha_metadato" type="date"></label>
+      </div>
+      <div class="rejilla r3">
+        <label class="campo">Formato<input name="formato_nombre" type="text" value="GeoTIFF"></label>
+        <label class="campo">Versión del formato<input name="formato_version" type="text" value="1.0"></label>
+        <label class="campo">Enlace de descarga <small>opcional</small><input name="enlace_descarga" type="url" placeholder="https://…"></label>
+      </div>
+      <label class="casilla"><input name="identificador_uuid" type="checkbox"> Usar un UUID como identificador del metadato (como GeoNetwork/ICDE) en lugar del nombre del archivo</label>
+      <label class="casilla"><input name="miniatura" type="checkbox"> Generar miniatura PNG junto al XML</label>
+      <p class="ayuda" id="aviso-miniatura"></p>
+    </div>
+  </details>
+
+  <div class="barra">
+    <button type="submit" id="btn-generar" class="principal">Generar y validar metadato</button>
+    <button type="button" class="sec" id="btn-perfil">Guardar perfil de la organización</button>
+    <span id="estado" class="tenue" role="status"></span>
+  </div>
+</form>
+
+<section id="resultado" class="resultado oculto" aria-live="polite"></section>
+</section>
+
+<!-- ============================================================ VALIDAR -->
+<section id="vista-validar" class="vista oculto">
+  <div class="bloque abierto">
+    <div class="cuerpo">
+      <h2>Validar un XML ISO 19139 existente</h2>
+      <p class="ayuda">Se comprueba contra los XSD oficiales de ISO 19139 y GML 3.2.1 incluidos en la aplicación, contra las listas de códigos oficiales y contra las reglas condicionales de ISO 19115. Sirve para cualquier registro, por ejemplo los descargados del ICDE.</p>
+      <label class="campo">Archivo XML
+        <span class="ruta"><input id="ruta-xml" type="text" placeholder="D:\metadatos\registro.xml" spellcheck="false">
+          <button type="button" class="sec" data-examinar="xml" data-para="#ruta-xml">Examinar…</button></span>
+      </label>
+      <div class="acciones-linea"><button type="button" id="btn-validar">Validar</button><span id="estado-validar" class="tenue"></span></div>
+    </div>
+  </div>
+  <section id="resultado-validar" class="resultado oculto" aria-live="polite"></section>
+</section>
+</main>
+
+<!-- Explorador de archivos integrado (alternativa al diálogo del sistema) -->
+<dialog id="explorador">
+  <form method="dialog" class="explorador">
+    <header><strong id="exp-titulo">Seleccionar</strong><button class="enlace" value="cancelar" aria-label="Cerrar">✕</button></header>
+    <div class="exp-ruta"><button type="button" class="sec" id="exp-subir" title="Subir un nivel">↑</button>
+      <input id="exp-ruta" type="text" spellcheck="false" aria-label="Ruta actual"><button type="button" class="sec" id="exp-ir">Ir</button></div>
+    <ul id="exp-lista" class="exp-lista"></ul>
+    <footer><span id="exp-aviso" class="tenue"></span><button type="button" id="exp-elegir" class="principal oculto">Elegir esta carpeta</button></footer>
+  </form>
+</dialog>
+
+<template id="tpl-contacto">
+  <div class="rejilla r2">
+    <label class="campo">Nombre de la organización<input data-c="organizacion" type="text"></label>
+    <label class="campo">Dependencia o cargo<input data-c="dependencia" type="text"></label>
+  </div>
+  <div class="rejilla r3">
+    <label class="campo">Persona de contacto <small>opcional</small><input data-c="persona" type="text"></label>
+    <label class="campo">Teléfono<input data-c="telefono" type="text" placeholder="+57 (601) …"></label>
+    <label class="campo">Correo electrónico<input data-c="email" type="email"></label>
+  </div>
+  <div class="rejilla r4">
+    <label class="campo ancho2">Dirección<input data-c="direccion" type="text"></label>
+    <label class="campo">Ciudad<input data-c="ciudad" type="text"></label>
+    <label class="campo">Departamento<input data-c="departamento" type="text"></label>
+  </div>
+  <div class="rejilla r4">
+    <label class="campo">Código postal<input data-c="codigo_postal" type="text"></label>
+    <label class="campo">País (ISO 3166)<input data-c="pais" type="text" value="CO" maxlength="2"></label>
+    <label class="campo ancho2">Sitio web <small>opcional</small><input data-c="sitio_web" type="url" placeholder="https://…"></label>
+  </div>
+  <div class="rejilla r2">
+    <label class="campo">Horario de atención<input data-c="horario" type="text" placeholder="Lunes a viernes de 8:00 a.m. a 5:00 p.m."></label>
+    <label class="campo">Instrucciones de contacto<input data-c="instrucciones" type="text"></label>
+  </div>
+</template>
+
+<template id="tpl-informe">
+  <div class="informe">
+    <div class="rejilla r3">
+      <label class="campo">Elemento de calidad<select data-i="tipo"></select></label>
+      <label class="campo">Nombre de la medida<input data-i="medida" type="text" placeholder="p. ej. RMSE horizontal"></label>
+      <label class="campo">Fecha de la evaluación<input data-i="fecha" type="date"></label>
+    </div>
+    <div class="rejilla r3">
+      <label class="campo">Método de evaluación<select data-i="metodo_tipo"></select></label>
+      <label class="campo ancho2">Descripción del método<input data-i="metodo_descripcion" type="text"></label>
+    </div>
+    <div class="rejilla r4">
+      <label class="campo">Valor medido <small>opcional</small><input data-i="valor" type="number" step="any"></label>
+      <label class="campo">Unidad<input data-i="unidad" type="text" value="m"></label>
+      <label class="campo ancho2">Especificación de referencia<input data-i="especificacion" type="text" placeholder="Norma o especificación técnica"></label>
+    </div>
+    <div class="rejilla r4">
+      <label class="campo">Fecha de la especificación<input data-i="fecha_especificacion" type="date"></label>
+      <label class="campo">¿Conforme?<select data-i="conforme"><option value="">(no declarar)</option><option value="true">Sí, cumple</option><option value="false">No cumple</option></select></label>
+      <label class="campo ancho2">Explicación del resultado<input data-i="explicacion" type="text"></label>
+    </div>
+    <button type="button" class="enlace peligro" data-quitar>Quitar informe</button>
+  </div>
+</template>
+
+<script src="app.js"></script>
+</body>
+</html>

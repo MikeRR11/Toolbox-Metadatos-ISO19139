@@ -1,0 +1,9 @@
+fastapi>=0.110
+uvicorn>=0.29
+rasterio>=1.4
+pyproj>=3.6
+shapely>=2.1
+pyogrio>=0.9
+lxml>=5.0
+numpy>=1.26
+pillow>=10.0

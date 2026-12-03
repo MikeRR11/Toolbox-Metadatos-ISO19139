@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Esquema envoltorio: carga gmd (que arrastra gco, gss, gsr, gts y GML 3.2.1) y gmx
+     desde las copias locales de los XSD oficiales, para validar sin conexión. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="urn:metadatos-orto:envoltorio" elementFormDefault="qualified">
+  <xs:import namespace="http://www.isotc211.org/2005/gmd"
+             schemaLocation="schemas.opengis.net/iso/19139/20070417/gmd/gmd.xsd"/>
+  <xs:import namespace="http://www.isotc211.org/2005/gmx"
+             schemaLocation="schemas.opengis.net/iso/19139/20070417/gmx/gmx.xsd"/>
+</xs:schema>
