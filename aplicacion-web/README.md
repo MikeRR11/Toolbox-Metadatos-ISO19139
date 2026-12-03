@@ -1,0 +1,172 @@
+# Metadatos ISO 19139 de ortoimágenes — aplicación web local
+
+Genera el metadato **ISO 19139 / ISO 19115** de una ortoimagen sin ArcGIS ni `arcpy`, y lo valida contra los
+esquemas XSD oficiales. La interfaz es web, pero todo corre en su equipo: el servidor solo escucha en
+`127.0.0.1` y lee la ortoimagen y el polígono límite por su ruta local. Nada se sube a internet.
+
+Parte del toolbox de ArcGIS Pro [Toolbox-Metadatos-ISO19139](https://github.com/MikeRR11/Toolbox-Metadatos-ISO19139)
+(que no se modifica) y usa como referencia de «metadato completo» los registros de ortoimágenes del
+[catálogo de la ICDE](https://metadatos.icde.gov.co/geonetwork).
+
+## Requisitos
+
+- Windows 10 u 11.
+- Python 3.10 o superior (probado con 3.14). Durante la instalación de Python marque «Add python.exe to PATH».
+- Conexión a internet **solo la primera vez**, para instalar las dependencias. Después funciona sin conexión.
+
+## Instalación y arranque
+
+Doble clic en **`iniciar.bat`**, o desde una terminal en la carpeta del proyecto:
+
+```powershell
+.\iniciar.bat
+```
+
+La primera vez crea el entorno (`.venv`) e instala las dependencias; luego arranca el servidor y abre
+<http://127.0.0.1:8765/> en el navegador. Para detenerlo, cierre la ventana o pulse `Ctrl+C`.
+
+Instalación manual equivalente:
+
+```powershell
+py -3 -m venv .venv
+```
+
+```powershell
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+```powershell
+.venv\Scripts\python -m metadatos_orto
+```
+
+Opciones: `--puerto 9000` para cambiar el puerto, `--sin-navegador` para no abrir el navegador.
+
+## Uso
+
+1. **Archivos.** Indique la ortoimagen (GeoTIFF), el polígono límite del proyecto (shp, gpkg, geojson, kml o
+   una capa de una `.gdb`) y la carpeta de salida. Puede pegar la ruta o usar **Examinar…**, que recorre las
+   carpetas del equipo (el selector de archivos del navegador no entrega rutas completas, por eso la
+   aplicación trae el suyo). **Analizar archivos** muestra lo calculado: GSD, dimensiones, bandas, sistema de
+   referencia, esquinas, compresión, vistas reducidas, área en hectáreas y rectángulo en WGS 84.
+2. **Producto.** Departamento, municipio y centro poblado (DIVIPOLA), fecha del vuelo, sensor y porcentaje de
+   nubes. **Proponer nombre, título y textos** redacta el nombre `Orto{GSD}_{DIVIPOLA}_{AAAAMMDD}`, el título,
+   el resumen y la declaración de linaje; puede editarlos. Si los deja vacíos se redactan al generar.
+3. **Organización.** Datos de contacto de la empresa; opcionalmente la entidad contratante o propietaria y un
+   distribuidor distinto.
+4. **Licencia y restricciones.** Texto de la licencia (hay plantillas), restricciones de acceso y de uso,
+   clasificación de seguridad y limitación por escala.
+5. **Procesamiento.** Remuestreo, ciclos de compresión, triangulación, calibración, puntos de control,
+   software.
+6. **Calidad y linaje.** Declaración, pasos del proceso e informes de calidad (exactitud posicional,
+   totalidad, consistencia…) con resultado cuantitativo o de conformidad.
+7. **Fechas, distribución e identificador.** Fechas de creación, publicación, revisión y del metadato;
+   formato; enlace de descarga; UUID como identificador; miniatura.
+
+**Generar y validar metadato** escribe `Orto{GSD}_Metadato_{DIVIPOLA}_{fecha}.xml` en la carpeta de salida y
+muestra el resultado de la validación, las advertencias y el XML.
+
+**Guardar perfil de la organización** guarda todo lo que no cambia de un producto a otro (contactos,
+licencia, propósito, palabras clave, categorías, procesamiento, sensor) en
+`%USERPROFILE%\.metadatos-orto\perfil.json`; se carga solo al abrir la aplicación. Los datos del producto
+(rutas, ubicación, fechas, título, resumen) no se guardan.
+
+### Miniatura
+
+Es opcional. Si el TIFF tiene vistas reducidas (overviews) se usan y es inmediata. Si no las tiene y la
+imagen supera 150 megapíxeles, la aplicación avisa de que debe leer toda la imagen y pide confirmación antes
+de hacerlo (también puede generar el metadato sin miniatura).
+
+### Validar un XML existente
+
+La pestaña **Validar un XML** comprueba cualquier archivo ISO 19139, por ejemplo los descargados del ICDE.
+Desde la terminal:
+
+```powershell
+.venv\Scripts\python scripts\validar.py "referencia\*.xml"
+```
+
+La validación tiene tres capas:
+
+| Capa | Qué comprueba |
+|------|---------------|
+| XSD | Esquemas oficiales de ISO 19139 (gmd, gco, gmx, gsr, gss, gts) y GML 3.2.1, incluidos en `metadatos_orto/esquemas/` |
+| Listas de códigos | Cada `codeListValue` contra el catálogo oficial `gmxCodelists.xml` (el XSD no lo revisa) |
+| ISO 19115 | Reglas condicionales de la norma que el XSD no expresa: categoría temática y extensión geográfica obligatorias en conjuntos de datos, `checkPointDescription`, `otherConstraints`, linaje, unidades de banda, etc. |
+
+No se validan metadatos de servicio (`srv:SV_ServiceIdentification`, ISO 19119): la aplicación es solo para
+conjuntos de datos.
+
+## Probar con datos de ejemplo
+
+```powershell
+.venv\Scripts\python scripts\crear_ejemplo.py
+```
+
+Crea en `ejemplo/` un GeoTIFF sintético de 400 × 300 px en EPSG:9377 y un polígono límite, para recorrer la
+interfaz sin una ortoimagen real.
+
+## Pruebas automáticas
+
+```powershell
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+```
+
+```powershell
+.venv\Scripts\python -m pytest
+```
+
+Las pruebas generan un GeoTIFF sintético en EPSG:9377 y un polígono, y comprueban que el XML pasa los XSD,
+que cada defecto del toolbox queda corregido, que el validador detecta errores reales (orden, espacio de
+nombres, tipos, códigos, reglas ISO) y que la API responde como la usa la interfaz.
+
+## Qué cambia respecto al toolbox de ArcGIS
+
+- El XML es válido por sí mismo: orden de elementos, espacios de nombres (`gml:TimeInstant`), `pointInPixel`,
+  `MD_CellGeometryCode`, una `MD_Band` por `dimension` con rango y bits.
+- Fechas y números en español sin depender del sistema («25 de febrero de 2025», «1.234,56 hectáreas»).
+- Lo que estaba fijo en el código ahora es una entrada: dirección del distribuidor, licencia, propósito,
+  declaración de calidad, palabras clave, categorías, compresión, calibración, triangulación, fechas.
+- La declaración de linaje por defecto describe el producto y **no afirma aprobaciones**.
+- La escala aplicable sigue la relación de los registros del ICDE (GSD 10 cm → 1:1.000) y es editable.
+- El límite puede tener varios polígonos (se usa la unión).
+
+El detalle está en [docs/inventario_toolbox.md](docs/inventario_toolbox.md) y
+[docs/comparacion_icde.md](docs/comparacion_icde.md).
+
+## Límites conocidos
+
+- Solo ortoimágenes; no genera metadatos de MDT.
+- El rango de cada banda (`minValue`/`maxValue`) sale del tipo de dato (0–255 en 8 bits) o de las estadísticas
+  guardadas en el TIFF si existen; no se calcula leyendo los píxeles.
+- El área se mide en MAGNA-SIRGAS / Origen-Nacional (EPSG:9377); si el límite está en otro sistema se
+  reproyecta y se avisa.
+- Si el ráster no está en EPSG:9377 se avisa, pero el metadato se genera con el sistema que tenga.
+- No genera el PDF del metadato ni escribe el metadato dentro del ráster (eso lo hacía ArcGIS).
+- Validar contra XSD y reglas ISO no garantiza que un catálogo concreto acepte el registro: no se ha probado
+  la carga en GeoNetwork ni en el ICDE.
+
+## Estructura del proyecto
+
+```
+iniciar.bat               arranque en Windows
+metadatos_orto/
+  servidor.py             API local (FastAPI, solo 127.0.0.1)
+  generador.py            orquesta: leer, redactar, construir, guardar, validar
+  constructor.py          XML ISO 19139 con lxml
+  validador.py            XSD + listas de códigos + reglas ISO 19115
+  raster.py  limite.py    lectura de cabeceras (rasterio, pyogrio, pyproj, shapely)
+  miniatura.py            PNG a partir de las vistas reducidas
+  textos.py  divipola.py  redacción en español y DIVIPOLA
+  modelos.py  perfil.py   entradas del formulario y perfil de la organización
+  datos/divipola.json     33 departamentos, 1 123 municipios, 7 834 centros poblados
+  esquemas/               XSD oficiales y gmxCodelists.xml (uso sin conexión)
+  web/                    interfaz (HTML, CSS y JavaScript sin dependencias)
+scripts/                  extraer_dane, descargar_referencias, descargar_esquemas, validar, crear_ejemplo
+referencia/               8 registros ISO 19139 descargados del ICDE
+docs/                     inventario del toolbox y comparación con el ICDE
+tests/                    pruebas automáticas
+```
+
+`scripts/extraer_dane.py` regenera `divipola.json` a partir de `dane_dict` del toolbox (lo lee con `ast`, sin
+ejecutarlo); `scripts/descargar_esquemas.py` y `scripts/descargar_referencias.py` vuelven a bajar los XSD y
+los registros del ICDE.

@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+# Datos de ejemplo y salidas generadas (se crean con scripts/crear_ejemplo.py)
+ejemplo/
+# Perfiles de organización y datos locales
+perfil.json
+.metadatos-orto/
+# Ortoimágenes y otros ráster
+*.tif
+*.tiff
+*.ovr
+*.aux.xml

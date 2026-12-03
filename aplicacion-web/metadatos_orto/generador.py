@@ -1,0 +1,140 @@
+"""Orquesta el proceso: leer ráster y límite, redactar textos, construir, guardar y validar."""
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+from . import textos
+from .constructor import Contexto, construir, serializar
+from .divipola import Ubicacion, resolver
+from .limite import InfoLimite, leer_limite, solapa_con_raster
+from .miniatura import MiniaturaRequiereConfirmacion, generar_miniatura
+from .modelos import Solicitud
+from .raster import InfoRaster, leer_raster
+from .validador import Reporte, validar_xml
+
+
+class ErrorEntrada(ValueError):
+    pass
+
+
+@dataclass
+class Propuesta:
+    """Valores calculados y textos propuestos antes de generar."""
+    raster: InfoRaster
+    limite: InfoLimite
+    ubicacion: Ubicacion
+    nombre: str
+    titulo: str
+    resumen: str
+    declaracion: str
+    escala: str | None
+    escala_denominador: int | None
+    nombres_bandas: list[str]
+    ciclos_compresion: int | None
+    advertencias: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Resultado:
+    ruta_xml: Path
+    ruta_miniatura: Path | None
+    xml: bytes
+    reporte: Reporte
+    propuesta: Propuesta
+    advertencias: list[str]
+
+
+def _version_epsg() -> str | None:
+    try:
+        import pyproj
+        return pyproj.database.get_database_metadata("EPSG.VERSION")
+    except Exception:
+        return None
+
+
+def proponer(s: Solicitud) -> Propuesta:
+    """Lee los insumos (solo cabeceras) y arma nombre, título, resumen y linaje."""
+    raster = leer_raster(s.raster)
+    limite = leer_limite(s.limite, s.capa_limite)
+    ubicacion = resolver(s.departamento, s.municipio, s.centro_poblado)
+    adv = list(raster.advertencias) + list(limite.advertencias)
+
+    if s.fecha_vuelo > date.today():
+        adv.append("La fecha del vuelo es posterior a hoy.")
+    if s.fecha_vuelo_fin and s.fecha_vuelo_fin < s.fecha_vuelo:
+        raise ErrorEntrada("La fecha final del vuelo es anterior a la inicial.")
+    if solapa_con_raster(limite, raster.epsg, raster.limites) is False:
+        adv.append("El polígono límite no se superpone con la extensión de la ortoimagen: revise que correspondan al mismo proyecto.")
+
+    nombre = s.nombre_producto.strip() or textos.nombre_producto(raster.gsd_cm, ubicacion.codigo, s.fecha_vuelo)
+    escala = s.escala or (textos.escala_por_gsd(raster.gsd_cm) if raster.crs_proyectado else None)
+    if raster.crs_proyectado and escala is None:
+        adv.append(f"El GSD ({textos.gsd_texto(raster.gsd_cm)} cm) supera la tabla de escalas; no se declara escala aplicable.")
+
+    nombres = [n.strip() for n in s.nombres_bandas if n.strip()]
+    if len(nombres) != len(raster.bandas):
+        if nombres:
+            adv.append(f"Se indicaron {len(nombres)} nombres de banda pero la imagen tiene {len(raster.bandas)}; "
+                       "se usaron los nombres detectados.")
+        nombres = [b.nombre for b in raster.bandas]
+
+    ciclos = s.ciclos_compresion
+    if ciclos is None:
+        ciclos = 1 if raster.compresion_con_perdida else 0
+
+    return Propuesta(
+        raster=raster, limite=limite, ubicacion=ubicacion, nombre=nombre,
+        titulo=textos.titulo(ubicacion, raster.gsd_cm, s.fecha_vuelo),
+        resumen=textos.resumen(ubicacion, raster.gsd_cm, limite.area_ha, s.sensor, s.fecha_vuelo, s.fecha_vuelo_fin, escala),
+        declaracion=textos.declaracion_linaje(nombre, ubicacion, raster.gsd_cm, limite.area_ha, s.sensor,
+                                              s.fecha_vuelo, s.fecha_vuelo_fin, raster.crs_nombre, raster.epsg),
+        escala=textos.escala_texto(escala) if escala else None, escala_denominador=escala,
+        nombres_bandas=nombres, ciclos_compresion=ciclos, advertencias=adv,
+    )
+
+
+def _nombre_archivo(nombre: str) -> str:
+    """Orto10_15759006_20250225 -> Orto10_Metadato_15759006_20250225 (convención del toolbox)."""
+    partes = nombre.split("_", 1)
+    return f"{partes[0]}_Metadato_{partes[1]}" if len(partes) == 2 else f"{nombre}_Metadato"
+
+
+def generar(s: Solicitud) -> Resultado:
+    if s.organizacion.vacio():
+        raise ErrorEntrada("Indique al menos el nombre de la organización responsable.")
+    carpeta = Path(s.carpeta_salida)
+    if not carpeta.is_dir():
+        raise ErrorEntrada(f"La carpeta de salida no existe: {carpeta}")
+
+    p = proponer(s)
+    adv = list(p.advertencias)
+    base = _nombre_archivo(p.nombre)
+    ruta_xml = carpeta / f"{base}.xml"
+
+    ruta_miniatura = None
+    if s.miniatura:
+        try:
+            ruta_miniatura = generar_miniatura(s.raster, carpeta / f"{base}_miniatura.png", forzar=s.forzar_miniatura)
+        except MiniaturaRequiereConfirmacion:
+            raise
+        except Exception as e:
+            adv.append(f"No se pudo generar la miniatura ({e}); el metadato se generó sin ella.")
+
+    ctx = Contexto(
+        solicitud=s, raster=p.raster, limite=p.limite, ubicacion=p.ubicacion, nombre=p.nombre,
+        identificador=str(uuid.uuid4()) if s.identificador_uuid else base,
+        titulo=s.titulo.strip() or p.titulo,
+        resumen=s.resumen.strip() or p.resumen,
+        declaracion=s.declaracion_calidad.strip() or p.declaracion,
+        nombres_bandas=p.nombres_bandas, ciclos_compresion=p.ciclos_compresion, escala=p.escala_denominador,
+        version_epsg=_version_epsg(),
+        fecha_metadato=s.fecha_metadato or date.today(),
+        fecha_creacion=s.fecha_creacion or s.fecha_vuelo,
+        miniatura=ruta_miniatura.name if ruta_miniatura else None,
+    )
+    xml = serializar(construir(ctx))
+    ruta_xml.write_bytes(xml)
+    return Resultado(ruta_xml, ruta_miniatura, xml, validar_xml(xml), p, adv)
