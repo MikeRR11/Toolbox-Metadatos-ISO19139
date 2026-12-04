@@ -87,6 +87,31 @@ nombres geográficos de la capa `NGeogr` pasan a palabras clave de lugar. Su min
 capas con colores por tema (no usa la simbología `.stylx` de ArcGIS) y su PDF sigue el diseño del PDF de GDB
 (con «Data Quality» en lugar de las secciones de ráster). Leer una GDB con muchas capas tarda unos segundos.
 
+### Ubicación de tipo proyecto
+
+Cuando el producto no cubre un municipio o un centro poblado sino un sitio puntual (un portal de túnel, un
+tramo de vía, una mina), en «Tipo de ubicación» se elige **Proyecto** y se escribe el sitio o nombre del
+proyecto y su tipo (por defecto «Proyecto de ingeniería»). Departamento y municipio se mantienen como
+contexto. Vale para los tres productos y cambia lo siguiente:
+
+- **Textos propuestos.** Título, resumen, propósito, linaje y palabras clave de lugar se redactan para el
+  proyecto, sin escribirlos a mano. Ejemplo de título: «Ortoimagen. Proyecto de ingeniería. Portal de salida
+  del túnel Guatiquía, Chingaza. Departamento de Cundinamarca. Municipio de Fómeque. GSD 2,81 cm. Año 2026».
+  El sitio se escribe como debe leerse después de «proyecto de ingeniería en …», con su artículo («el portal
+  de salida del túnel…»); un nombre propio se escribe sin artículo («Hidroituango»).
+- **Nombre del producto.** Se conserva el nombre del archivo de entrada en lugar del nombre por código
+  DIVIPOLA: `OFM_Chingaza_PTL_TIFF.tif` da `OFM_Metadato_Chingaza_PTL_TIFF.xml` y `.pdf`. Se puede cambiar en
+  «Nombre del producto». En la GDB, si el nombre no trae la escala, hay que indicarla.
+- **Sistema de referencia local.** Si el producto está en un sistema propio del proyecto, sin código EPSG,
+  no se trata como defecto: se describe por sus parámetros en el resumen y el linaje («proyección Transversa
+  de Mercator sobre SIRGAS 2000 (latitud de origen …, meridiano central …, factor de escala …, falso este …,
+  falso norte …)») y en el PDF figura como sistema «Custom» con su WKT. No se le asigna un código EPSG
+  «parecido»: solo se acepta uno si los parámetros de la proyección coinciden exactamente.
+- **Área.** Se da en el sistema del proyecto (la que mide quien trabaja en él), no reproyectada a
+  Origen-Nacional. La tarjeta de análisis muestra las dos.
+
+Con ubicación municipal nada cambia respecto a lo descrito arriba.
+
 ### Miniatura
 
 Es opcional. Si el TIFF tiene vistas reducidas (overviews) se usan y es inmediata. Si no las tiene y la
@@ -176,13 +201,15 @@ El detalle está en [docs/inventario_toolbox.md](docs/inventario_toolbox.md) y
 
 ## Límites conocidos
 
-- Solo ortoimágenes; no genera metadatos de MDT.
 - El rango de cada banda (`minValue`/`maxValue`) sale del tipo de dato (0–255 en 8 bits) o de las estadísticas
   guardadas en el TIFF si existen; no se calcula leyendo los píxeles.
 - El área se mide en MAGNA-SIRGAS / Origen-Nacional (EPSG:9377); si el límite está en otro sistema se
-  reproyecta y se avisa.
-- Si el ráster no está en EPSG:9377 se avisa, pero el metadato se genera con el sistema que tenga.
-- No genera el PDF del metadato ni escribe el metadato dentro del ráster (eso lo hacía ArcGIS).
+  reproyecta y se avisa. En una ubicación de tipo proyecto se da en el sistema del proyecto.
+- Si el ráster no está en EPSG:9377 se avisa (salvo en una ubicación de tipo proyecto), pero el metadato se
+  genera con el sistema que tenga.
+- En una ubicación de tipo proyecto la escala propuesta sale del GSD como en el resto (2,81 cm → 1:1.000); si
+  el proyecto se entrega a otra escala, se escribe en «Escala».
+- No escribe el metadato dentro del ráster (eso lo hacía ArcGIS).
 - Validar contra XSD y reglas ISO no garantiza que un catálogo concreto acepte el registro: no se ha probado
   la carga en GeoNetwork ni en el ICDE.
 

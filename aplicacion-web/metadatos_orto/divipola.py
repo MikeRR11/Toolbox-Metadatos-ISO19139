@@ -53,9 +53,15 @@ class Ubicacion:
     municipio: str | None
     centro_poblado: str | None
     es_cabecera: bool
+    proyecto: str = ""  # sitio o nombre del proyecto; si se indica, la ubicación se redacta como proyecto
+    tipo_proyecto: str = ""  # p. ej. "Proyecto de ingeniería"
+
+    @property
+    def es_proyecto(self) -> bool:
+        return bool(self.proyecto)
 
 
-def resolver(depto: str, mpio: str = "", cpob: str = "") -> Ubicacion:
+def resolver(depto: str, mpio: str = "", cpob: str = "", proyecto: str = "", tipo_proyecto: str = "") -> Ubicacion:
     """Valida los códigos y devuelve los nombres con formato de nombre propio."""
     d = _datos()
     depto, mpio, cpob = depto.strip(), (mpio or "").strip(), (cpob or "").strip()
@@ -73,4 +79,5 @@ def resolver(depto: str, mpio: str = "", cpob: str = "") -> Ubicacion:
         municipio=nombre_propio(d["municipios"][mpio]) if mpio else None,
         centro_poblado=nombre_propio(d["centros_poblados"][cpob]) if cpob else None,
         es_cabecera=bool(cpob) and cpob.endswith("000"),
+        proyecto=" ".join((proyecto or "").split()), tipo_proyecto=" ".join((tipo_proyecto or "").split()),
     )

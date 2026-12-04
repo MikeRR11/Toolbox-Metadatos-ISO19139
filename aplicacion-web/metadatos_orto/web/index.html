@@ -64,6 +64,21 @@
   <details class="bloque" open>
     <summary><span class="paso">2</span> Producto</summary>
     <div class="cuerpo">
+      <label class="campo estrecho">Tipo de ubicación
+        <select id="tipo-ubicacion">
+          <option value="municipal">Municipal: departamento, municipio o centro poblado</option>
+          <option value="proyecto">Proyecto: un sitio puntual dentro de un municipio</option>
+        </select></label>
+      <div class="oculto" data-si="proyecto">
+        <div class="rejilla r2">
+          <label class="campo">Sitio o nombre del proyecto <span class="req">*</span>
+            <input name="proyecto" type="text" placeholder="el portal de salida del túnel Guatiquía, Chingaza"></label>
+          <label class="campo">Tipo de proyecto
+            <input name="tipo_proyecto" type="text" value="Proyecto de ingeniería" list="lista-tipos-proyecto">
+            <datalist id="lista-tipos-proyecto"><option value="Proyecto de ingeniería"><option value="Proyecto vial"><option value="Proyecto minero"><option value="Proyecto hidroeléctrico"><option value="Proyecto de infraestructura"><option value="Proyecto ambiental"></datalist></label>
+        </div>
+        <p class="ayuda">Escriba el sitio como debe leerse después de «proyecto de ingeniería en …», con su artículo («el portal de salida del túnel…»); si es un nombre propio, escríbalo sin artículo. El título, el resumen, el propósito, el linaje y las palabras clave de lugar se redactan para el proyecto; el producto conserva el nombre de su archivo y, si está en un sistema de referencia local, este se describe por sus parámetros y el área se da en ese sistema. Departamento y municipio se mantienen como contexto.</p>
+      </div>
       <div class="rejilla r3">
         <label class="campo">Departamento <span class="req">*</span><select name="departamento"></select></label>
         <label class="campo">Municipio<select name="municipio"><option value="">(todo el departamento)</option></select></label>

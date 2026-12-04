@@ -15,7 +15,7 @@ CAMPOS_DE_PRODUCTO = {
     "fecha_vuelo", "fecha_vuelo_fin", "nubes", "escala", "nombre_producto", "titulo", "resumen", "declaracion_calidad",
     "fecha_creacion", "fecha_publicacion", "fecha_revision", "fecha_metadato", "nombres_bandas",
     "ciclos_compresion", "informes", "forzar_miniatura", "enlace_descarga",
-    "gdb", "anio_captura", "compilacion_toponimica", "curva_indice", "curva_intermedia", "puntos_lidar",
+    "gdb", "proyecto", "tipo_proyecto", "anio_captura", "compilacion_toponimica", "curva_indice", "curva_intermedia", "puntos_lidar",
 }
 
 

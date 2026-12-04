@@ -19,7 +19,9 @@ from pydantic import Field
 from .. import modelos, textos
 from ..constructor import NSMAP, Contexto, construir, serializar
 from ..divipola import Ubicacion, resolver
-from ..generador import ErrorEntrada, Propuesta, Resultado, _nombre_archivo, _version_epsg
+from .. import sistema
+from ..generador import (ErrorEntrada, Propuesta, Resultado, _nombre_archivo, _version_epsg, ajustar_a_proyecto,
+                         nombre_de_archivo, proposito_efectivo)
 from ..limite import leer_limite, solapa_con_raster
 from ..miniatura import MiniaturaRequiereConfirmacion, generar_miniatura
 from ..raster import InfoRaster, leer_raster
@@ -67,16 +69,7 @@ def nombre_producto(malla_m: float, divipola: str, fecha: date) -> str:
 
 
 def titulo(u: Ubicacion, malla_m: float, fecha: date) -> str:
-    partes = ["Modelo Digital de Terreno", f"Departamento {u.departamento}"]
-    if u.es_cabecera:
-        if not textos._cabecera_redundante(u):
-            partes.append(f"Municipio de {u.municipio}")
-        partes.append(f"Cabecera Municipal de {u.centro_poblado}")
-    else:
-        if u.municipio:
-            partes.append(f"Municipio de {u.municipio}")
-        if u.centro_poblado:
-            partes.append(f"Centro Poblado {u.centro_poblado}")
+    partes = ["Modelo Digital de Terreno", *textos.partes_ubicacion(u)]
     partes += [f"Malla {malla_texto(malla_m)} m", f"Año {fecha.year}"]
     return ". ".join(partes)
 
@@ -90,7 +83,7 @@ def _insumo(puntos_lidar: bool) -> str:
 
 
 def resumen(u: Ubicacion, malla_m: float, area_ha: float, sensor: str, puntos_lidar: bool, inicio: date,
-            fin: date | None = None, escala: int | None = None) -> str:
+            fin: date | None = None, escala: int | None = None, sistema_local: str | None = None) -> str:
     aplicable = f", aplicable para cartografía a escala {textos.escala_texto(escala)}" if escala else ""
     capturados = "capturados" if puntos_lidar else "capturadas"
     return (
@@ -99,13 +92,15 @@ def resumen(u: Ubicacion, malla_m: float, area_ha: float, sensor: str, puntos_li
         f"Este producto contiene información {textos.ubicacion_frase(u)}, República de Colombia. "
         f"Tiene una extensión de {textos.numero(area_ha)} hectáreas. "
         f"El proceso se realizó con {_insumo(puntos_lidar)} {sensor}, {capturados} {textos.periodo_vuelo(inicio, fin)}."
+        + textos.frase_sistema_local(sistema_local)
     )
 
 
 def declaracion_linaje(nombre: str, u: Ubicacion, malla_m: float, area_ha: float, sensor: str, puntos_lidar: bool,
-                       inicio: date, fin: date | None, crs_nombre: str, epsg: int | None) -> str:
+                       inicio: date, fin: date | None, crs_nombre: str, epsg: int | None,
+                       sistema_local: str | None = None) -> str:
     """Declaración neutra: describe el producto sin afirmar aprobaciones que nadie ha dado."""
-    crs = f"{crs_nombre} (EPSG:{epsg})" if epsg else crs_nombre
+    crs = sistema.frase(crs_nombre, epsg, sistema_local)
     return (
         f"Modelo Digital de Terreno {nombre} {textos.ubicacion_frase(u)}, con una malla de {malla_texto(malla_m)} "
         f"{_unidad(malla_m)} y una extensión de {textos.numero(area_ha)} hectáreas, generado a partir de "
@@ -158,8 +153,8 @@ def proponer(s: Solicitud) -> Propuesta:
     adv: list[str] = []
     raster = leer_raster(s.raster)
     limite = leer_limite(s.limite, s.capa_limite)
-    ubicacion = resolver(s.departamento, s.municipio, s.centro_poblado)
-    adv += list(raster.advertencias) + list(limite.advertencias)
+    ubicacion = resolver(s.departamento, s.municipio, s.centro_poblado, s.proyecto, s.tipo_proyecto)
+    limite, adv = ajustar_a_proyecto(ubicacion, limite, list(raster.advertencias) + list(limite.advertencias))
     if not raster.crs_proyectado:
         raise ErrorEntrada("El MDT debe estar en un sistema de referencia proyectado (metros) para conocer el tamaño de la malla.")
     if raster.bandas and np.dtype(raster.bandas[0].tipo).kind == "u" and raster.bandas[0].bits <= 8:
@@ -173,7 +168,8 @@ def proponer(s: Solicitud) -> Propuesta:
         adv.append("El polígono límite no se superpone con la extensión del MDT: revise que correspondan al mismo proyecto.")
 
     malla = raster.gsd_cm / 100
-    nombre = s.nombre_producto.strip() or nombre_producto(malla, ubicacion.codigo, s.fecha_vuelo)
+    nombre = s.nombre_producto.strip() or (nombre_de_archivo(s.raster) if ubicacion.es_proyecto else
+                                           nombre_producto(malla, ubicacion.codigo, s.fecha_vuelo))
     escala = s.escala or escala_por_malla(malla)
     if escala is None:
         adv.append(f"La malla ({malla_texto(malla)} m) supera la tabla de escalas; no se declara escala aplicable.")
@@ -182,13 +178,15 @@ def proponer(s: Solicitud) -> Propuesta:
     return Propuesta(
         raster=raster, limite=limite, ubicacion=ubicacion, nombre=nombre,
         titulo=titulo(ubicacion, malla, s.fecha_vuelo),
-        resumen=resumen(ubicacion, malla, limite.area_ha, s.sensor, s.puntos_lidar, s.fecha_vuelo, s.fecha_vuelo_fin, escala),
+        resumen=resumen(ubicacion, malla, limite.area_ha, s.sensor, s.puntos_lidar, s.fecha_vuelo, s.fecha_vuelo_fin, escala,
+                        raster.crs_descripcion),
         declaracion=declaracion_linaje(nombre, ubicacion, malla, limite.area_ha, s.sensor, s.puntos_lidar,
-                                       s.fecha_vuelo, s.fecha_vuelo_fin, raster.crs_nombre, raster.epsg),
+                                       s.fecha_vuelo, s.fecha_vuelo_fin, raster.crs_nombre, raster.epsg,
+                                       raster.crs_descripcion),
         escala=textos.escala_texto(escala) if escala else None, escala_denominador=escala,
         nombres_bandas=[b.nombre for b in raster.bandas],
         ciclos_compresion=s.ciclos_compresion if s.ciclos_compresion is not None else (1 if raster.compresion_con_perdida else 0),
-        advertencias=adv,
+        advertencias=adv, proposito=proposito_efectivo(s, ubicacion, PROPOSITO),
     )
 
 
@@ -237,6 +235,7 @@ def generar(s: Solicitud) -> Resultado:
         raise ErrorEntrada(f"La carpeta de salida no existe: {carpeta}")
 
     p = proponer(s)
+    s = s.model_copy(update={"proposito": p.proposito})
     adv = list(p.advertencias)
     base = _nombre_archivo(p.nombre)
     ruta_xml = carpeta / f"{base}.xml"

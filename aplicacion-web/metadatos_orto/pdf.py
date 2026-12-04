@@ -133,11 +133,11 @@ def _num(v: float) -> str:
     return f"{v:.6f}".rstrip("0").rstrip(".")
 
 
-def _crs(epsg: str) -> dict:
+def _crs(epsg: str, wkt: str = "") -> dict:
     datos = {"tipo": "Unknown", "geografico": "Unknown", "proyeccion": "Unknown", "unidades": "Unknown", "wkt": "Unknown"}
     try:
         import pyproj
-        crs = pyproj.CRS.from_epsg(int(epsg))
+        crs = pyproj.CRS.from_epsg(int(epsg)) if epsg.isdigit() else pyproj.CRS.from_wkt(wkt)
         datos["tipo"] = "Projected" if crs.is_projected else "Geographic"
         datos["geografico"] = f"GCS {crs.geodetic_crs.name}" if crs.geodetic_crs else "Unknown"
         datos["proyeccion"] = crs.name.replace(" / ", " ") if crs.is_projected else "Unknown"
@@ -380,19 +380,21 @@ def generar_pdf(xml: bytes | str | os.PathLike, ruta_pdf: str | os.PathLike, ras
     seccion("Spatial Reference")
     rs = ".//gmd:referenceSystemInfo/gmd:MD_ReferenceSystem/gmd:referenceSystemIdentifier/gmd:RS_Identifier"
     wkid = x.texto(f"{rs}/gmd:code/gco:CharacterString", defecto="Unknown")
-    crs = _crs(wkid)
+    crs = _crs(wkid, raster.crs_wkt if raster else "")
+    local = not wkid.isdigit()  # sistema propio del proyecto: no hay código que mostrar
     p("<b>Coordinate System</b>", "CategoryHeader")
     p(f"<b>Type:</b> {crs['tipo']}", "Level1Item")
     p(f"<b>Geographic coordinate reference:</b> {escape(crs['geografico'])}", "Level1Item")
     p(f"<b>Projection:</b> {escape(crs['proyeccion'])}", "Level1Item")
     p(f"<b>Coordinate system units:</b> {escape(crs['unidades'])}", "Level1Item")
     p("<b>Coordinate Reference Details</b>", "CategoryHeader")
-    p(f"<b>WKID:</b> {wkid}", "Level1Item")
-    p(f"<b>Latest WKID:</b> {wkid}", "Level1Item")
+    p(f"<b>WKID:</b> {'Custom (sin código EPSG)' if local else wkid}", "Level1Item")
+    if not local:
+        p(f"<b>Latest WKID:</b> {wkid}", "Level1Item")
     wkt = crs["wkt"] if len(crs["wkt"]) <= 190 else crs["wkt"][:190] + "..."
     p(f"<b>WKT:</b> {escape(wkt)}", "Level1Item")
     p("<b>Reference System Identifier</b>", "CategoryHeader")
-    p(f"<b>WKID:</b> {wkid}", "Level1Item")
+    p(f"<b>{'Name' if local else 'WKID'}:</b> {escape(wkid)}", "Level1Item")
     p(f"<b>Version:</b> {escape(x.texto(f'{rs}/gmd:version/gco:CharacterString'))}", "Level1Item")
     p(f"<b>Codespace:</b> {escape(x.texto(f'{rs}/gmd:codeSpace/gco:CharacterString', defecto='EPSG'))}", "Level1Item")
     esp(0.2)

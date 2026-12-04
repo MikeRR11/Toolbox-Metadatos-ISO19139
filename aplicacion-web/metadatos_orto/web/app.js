@@ -49,7 +49,7 @@ function leerCampo(el) {
 }
 function leerFormulario() {
   const datos = {};
-  for (const el of $$("[name]", form)) if (!el.closest("[data-solo].oculto")) poner(datos, el.name, leerCampo(el));
+  for (const el of $$("[name]", form)) if (!el.closest("[data-solo].oculto, [data-si].oculto")) poner(datos, el.name, leerCampo(el));
   datos.categorias = $$("#categorias input:checked").map((c) => c.value);
   datos.informes = $$("#informes .informe").map((caja) => {
     const inf = {};
@@ -149,7 +149,7 @@ function aplicarProducto() {
   $$("[data-solo]").forEach((el) => el.classList.toggle("oculto", !el.dataset.solo.split(" ").includes(p)));
   if (t.raster) $("#rotulo-raster").textContent = t.raster;
   $("#rotulo-fecha").textContent = t.fecha;
-  form.elements.nombre_producto.placeholder = t.nombre;
+  aplicarUbicacion();
   form.elements.escala.placeholder = t.escala;
   form.elements.titulo.placeholder = t.titulo;
   form.elements.resumen.placeholder = t.resumen;
@@ -168,6 +168,14 @@ function aplicarProducto() {
   limpiarErrores();
 }
 $$('input[name="producto"]').forEach((r) => r.addEventListener("change", aplicarProducto));
+
+// ------------------------------------------------------------------ ubicación municipal o de proyecto
+const esProyecto = () => $("#tipo-ubicacion").value === "proyecto";
+function aplicarUbicacion() {
+  $$("[data-si]").forEach((el) => el.classList.toggle("oculto", el.dataset.si === "proyecto" && !esProyecto()));
+  form.elements.nombre_producto.placeholder = esProyecto() ? "el nombre del archivo" : TEXTOS_PRODUCTO[producto()].nombre;
+}
+$("#tipo-ubicacion").addEventListener("change", () => { aplicarUbicacion(); if (ultimoAnalisis) pintarAnalisis(ultimoAnalisis); });
 
 // ------------------------------------------------------------------ DIVIPOLA
 form.elements.departamento.addEventListener("change", async (e) => {
@@ -192,6 +200,8 @@ function tarjeta(titulo, filas, avisos = [], fallo = null) {
     avisos.map((a) => `<p class="aviso">${esc(a)}</p>`).join("");
   return `<div class="tarjeta"><h3>${esc(titulo)}</h3>${cuerpo}</div>`;
 }
+// En una ubicación de tipo proyecto el sistema local no es un defecto: esos avisos no se muestran.
+const avisosUtiles = (lista) => (lista || []).filter((t) => !esProyecto() || !/se esperaba EPSG|se reproyectó para calcular/.test(t));
 function pintarAnalisis(a) {
   const caja = $("#analisis");
   let html = "";
@@ -199,16 +209,17 @@ function pintarAnalisis(a) {
     const r = a.raster;
     html += tarjeta(producto() === "mdt" ? "Modelo digital de terreno" : "Ortoimagen", r ? [
       producto() === "mdt" ? ["Malla", r.crs_proyectado ? `${num(r.gsd_cm / 100, 2)} m` : "no aplica (grados)"]
-        : ["GSD", r.crs_proyectado ? `${num(r.gsd_cm, 1)} cm` : "no aplica (grados)"],
+        : ["GSD", r.crs_proyectado ? `${num(r.gsd_cm, r.gsd_cm < 10 ? 2 : 1)} cm` : "no aplica (grados)"],
       ["Dimensiones", `${r.columnas.toLocaleString("es-CO")} × ${r.filas.toLocaleString("es-CO")} px (${num(r.megapixeles, 1)} MP)`],
       ["Bandas", r.bandas.map((b) => `${esc(b.nombre)} (${b.bits} bits)`).join(", ")],
-      ["Sistema de referencia", `${esc(r.crs_nombre)}${r.epsg ? ` · EPSG:${r.epsg}` : ""}`],
+      ["Sistema de referencia", `${esc(r.crs_nombre)}${r.epsg ? ` · EPSG:${r.epsg}` : " · sistema local, sin código EPSG"}`],
+      ...(r.crs_descripcion ? [["Parámetros", esc(r.crs_descripcion)]] : []),
       ["Esquina sup. izq.", `${num(r.esquinas[0][0], 3)} E, ${num(r.esquinas[0][1], 3)} N`],
       ["Esquina inf. der.", `${num(r.esquinas[2][0], 3)} E, ${num(r.esquinas[2][1], 3)} N`],
       ["Compresión", r.compresion ? `${esc(r.compresion.toUpperCase())}${r.compresion_con_perdida ? " (con pérdida)" : " (sin pérdida)"}` : "ninguna"],
       ["Vistas reducidas", r.vistas_reducidas.length ? r.vistas_reducidas.map((v) => `1:${v}`).join(", ") : "no tiene"],
       ["Tamaño", `${num(r.tamano_mb, 1)} MB`],
-    ] : [], r?.advertencias, a.errores.raster);
+    ] : [], avisosUtiles(r?.advertencias), a.errores.raster);
   }
   if (a.gdb || a.errores.gdb) {
     const g = a.gdb;
@@ -220,18 +231,19 @@ function pintarAnalisis(a) {
       ["Sistema de referencia", `${esc(g.crs_nombre)}${g.epsg ? ` · EPSG:${g.epsg}` : ""}`],
       ["Escala del nombre", g.escala_del_nombre ? `1:${Number(g.escala_del_nombre).toLocaleString("es-CO")}` : "no se deduce: indíquela"],
       ["Tamaño", `${num(g.tamano_mb, 1)} MB`],
-    ] : [], g?.advertencias, a.errores.gdb);
+    ] : [], avisosUtiles(g?.advertencias), a.errores.gdb);
   }
   if (a.limite || a.errores.limite) {
     const l = a.limite;
     html += tarjeta("Límite del proyecto", l ? [
       ["Área", `${num(l.area_ha)} ha`],
+      ...(l.area_nativa_ha && !l.epsg ? [["Área en su sistema", `${num(l.area_nativa_ha)} ha (la que se usa si la ubicación es un proyecto)`]] : []),
       ["Área geodésica", `${num(l.area_geodesica_ha)} ha`],
       ["Polígonos", l.entidades],
-      ["Sistema de referencia", l.epsg ? `EPSG:${l.epsg}` : "sin código EPSG"],
+      ["Sistema de referencia", l.epsg ? `EPSG:${l.epsg}` : "sistema local, sin código EPSG"],
       ["Oeste / Este", `${l.oeste.toFixed(6)}° / ${l.este.toFixed(6)}°`],
       ["Sur / Norte", `${l.sur.toFixed(6)}° / ${l.norte.toFixed(6)}°`],
-    ] : [], l?.advertencias, a.errores.limite);
+    ] : [], avisosUtiles(l?.advertencias), a.errores.limite);
   }
   caja.innerHTML = html;
   caja.classList.toggle("oculto", !html);
@@ -274,6 +286,7 @@ $("#btn-proponer").addEventListener("click", async (e) => {
     form.elements.titulo.value = p.titulo;
     form.elements.resumen.value = p.resumen;
     form.elements.declaracion_calidad.value ||= p.declaracion;
+    if (p.proposito && esProyecto()) form.elements.proposito.value = p.proposito;
     if (p.nombres_bandas && producto() === "orto" && !form.elements.nombres_bandas.value) form.elements.nombres_bandas.value = p.nombres_bandas.join(", ");
     estado($("#estado"), `Textos propuestos${p.escala ? ` (escala aplicable ${p.escala})` : ""}. Puede editarlos antes de generar.`);
   } catch (err) { mostrarError(err, $("#estado")); } finally { ocupado(e.target, false); }
@@ -400,6 +413,10 @@ async function generar(forzar = false) {
   limpiarErrores(); ocupado(boton, true); estado(est, "Generando y validando…");
   const datos = leerFormulario();
   datos.forzar_miniatura = forzar;
+  if (esProyecto() && !datos.proyecto) {
+    marcarErrores([{ campo: "proyecto", mensaje: "Escriba el sitio o nombre del proyecto, o cambie el tipo de ubicación a municipal." }]);
+    estado(est, "Falta el sitio o nombre del proyecto.", "fallo"); ocupado(boton, false); return;
+  }
   try {
     const r = await api(`${API_PRODUCTO[producto()]}/generar`, datos);
     pintarResultado(r);

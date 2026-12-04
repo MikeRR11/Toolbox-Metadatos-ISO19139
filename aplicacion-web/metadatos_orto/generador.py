@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
@@ -35,6 +35,7 @@ class Propuesta:
     nombres_bandas: list[str]
     ciclos_compresion: int | None
     advertencias: list[str] = field(default_factory=list)
+    proposito: str = ""
 
 
 @dataclass
@@ -56,12 +57,33 @@ def _version_epsg() -> str | None:
         return None
 
 
+def ajustar_a_proyecto(u: Ubicacion, limite: InfoLimite, advertencias: list[str]) -> tuple[InfoLimite, list[str]]:
+    """En una ubicación de tipo proyecto el sistema local no es un defecto y el área se da en ese sistema."""
+    if not u.es_proyecto:
+        return limite, advertencias
+    advertencias = [a for a in advertencias if "se esperaba EPSG" not in a and "se reproyectó para calcular el área" not in a]
+    if limite.area_nativa_ha:
+        limite = replace(limite, area_ha=limite.area_nativa_ha)
+    return limite, advertencias
+
+
+def proposito_efectivo(s, u: Ubicacion, por_defecto: str = "") -> str:
+    """En un proyecto, si el propósito está vacío o es el genérico del producto, se redacta para el proyecto."""
+    actual = (s.proposito or "").strip()
+    return textos.proposito_proyecto(u) if u.es_proyecto and actual in ("", por_defecto.strip()) else actual
+
+
+def nombre_de_archivo(ruta: str) -> str:
+    """Nombre propio del producto de un proyecto: el del archivo, sin extensión."""
+    return Path(ruta).stem
+
+
 def proponer(s: Solicitud) -> Propuesta:
     """Lee los insumos (solo cabeceras) y arma nombre, título, resumen y linaje."""
     raster = leer_raster(s.raster)
     limite = leer_limite(s.limite, s.capa_limite)
-    ubicacion = resolver(s.departamento, s.municipio, s.centro_poblado)
-    adv = list(raster.advertencias) + list(limite.advertencias)
+    ubicacion = resolver(s.departamento, s.municipio, s.centro_poblado, s.proyecto, s.tipo_proyecto)
+    limite, adv = ajustar_a_proyecto(ubicacion, limite, list(raster.advertencias) + list(limite.advertencias))
 
     if s.fecha_vuelo > date.today():
         adv.append("La fecha del vuelo es posterior a hoy.")
@@ -70,7 +92,8 @@ def proponer(s: Solicitud) -> Propuesta:
     if solapa_con_raster(limite, raster.epsg, raster.limites) is False:
         adv.append("El polígono límite no se superpone con la extensión de la ortoimagen: revise que correspondan al mismo proyecto.")
 
-    nombre = s.nombre_producto.strip() or textos.nombre_producto(raster.gsd_cm, ubicacion.codigo, s.fecha_vuelo)
+    nombre = s.nombre_producto.strip() or (nombre_de_archivo(s.raster) if ubicacion.es_proyecto else
+                                           textos.nombre_producto(raster.gsd_cm, ubicacion.codigo, s.fecha_vuelo))
     escala = s.escala or (textos.escala_por_gsd(raster.gsd_cm) if raster.crs_proyectado else None)
     if raster.crs_proyectado and escala is None:
         adv.append(f"El GSD ({textos.gsd_texto(raster.gsd_cm)} cm) supera la tabla de escalas; no se declara escala aplicable.")
@@ -89,11 +112,14 @@ def proponer(s: Solicitud) -> Propuesta:
     return Propuesta(
         raster=raster, limite=limite, ubicacion=ubicacion, nombre=nombre,
         titulo=textos.titulo(ubicacion, raster.gsd_cm, s.fecha_vuelo),
-        resumen=textos.resumen(ubicacion, raster.gsd_cm, limite.area_ha, s.sensor, s.fecha_vuelo, s.fecha_vuelo_fin, escala),
+        resumen=textos.resumen(ubicacion, raster.gsd_cm, limite.area_ha, s.sensor, s.fecha_vuelo, s.fecha_vuelo_fin, escala,
+                               raster.crs_descripcion),
         declaracion=textos.declaracion_linaje(nombre, ubicacion, raster.gsd_cm, limite.area_ha, s.sensor,
-                                              s.fecha_vuelo, s.fecha_vuelo_fin, raster.crs_nombre, raster.epsg),
+                                              s.fecha_vuelo, s.fecha_vuelo_fin, raster.crs_nombre, raster.epsg,
+                                              raster.crs_descripcion),
         escala=textos.escala_texto(escala) if escala else None, escala_denominador=escala,
         nombres_bandas=nombres, ciclos_compresion=ciclos, advertencias=adv,
+        proposito=proposito_efectivo(s, ubicacion),
     )
 
 
@@ -111,6 +137,7 @@ def generar(s: Solicitud) -> Resultado:
         raise ErrorEntrada(f"La carpeta de salida no existe: {carpeta}")
 
     p = proponer(s)
+    s = s.model_copy(update={"proposito": p.proposito})
     adv = list(p.advertencias)
     base = _nombre_archivo(p.nombre)
     ruta_xml = carpeta / f"{base}.xml"

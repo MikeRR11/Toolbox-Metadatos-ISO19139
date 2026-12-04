@@ -25,7 +25,9 @@ from .. import modelos, textos
 from ..constructor import (GMD, NORMA, NORMA_VERSION, NSMAP, _bool, _codigo, _el, _fecha, _id_gml, _idioma, _informe,
                            _num, _parte_responsable, _q, _texto, _valor, serializar)
 from ..divipola import Ubicacion, resolver
-from ..generador import ErrorEntrada, Resultado, _nombre_archivo, _version_epsg
+from .. import sistema
+from ..generador import (ErrorEntrada, Resultado, _nombre_archivo, _version_epsg, ajustar_a_proyecto, nombre_de_archivo,
+                         proposito_efectivo)
 from ..limite import InfoLimite, leer_limite
 from ..modelos import Contacto, InformeCalidad, PasoProceso
 from ..validador import validar_xml
@@ -116,6 +118,8 @@ class Solicitud(BaseModel):
     departamento: str = Field(description="Código DIVIPOLA de 2 dígitos")
     municipio: str = ""
     centro_poblado: str = ""
+    proyecto: str = ""  # sitio o nombre del proyecto (ubicación de tipo proyecto)
+    tipo_proyecto: str = ""
     escala: int | None = Field(default=None, ge=1, description="Denominador; vacío = el del nombre Carto{escala}_…")
     fecha_vuelo: date = Field(description="Fecha de captura de las imágenes fuente")
     fecha_vuelo_fin: date | None = None
@@ -242,6 +246,7 @@ class InfoGdb:
     tamano_mb: float
     escala_del_nombre: int | None
     advertencias: list[str] = field(default_factory=list)
+    crs_descripcion: str | None = None  # parámetros de la proyección cuando no hay código EPSG
 
     @property
     def entidades(self) -> int:
@@ -278,10 +283,7 @@ def escala_del_nombre(ruta: str | Path) -> int | None:
 
 def _epsg(crs: pyproj.CRS) -> int | None:
     """Código EPSG; las geodatabases guardan el sistema en WKT de Esri y hace falta bajar la confianza exigida."""
-    try:
-        return crs.to_epsg() or crs.to_epsg(min_confidence=20)
-    except Exception:
-        return None
+    return sistema.epsg_de(crs)
 
 
 def leer_gdb(ruta: str | Path) -> InfoGdb:
@@ -305,6 +307,7 @@ def _leer_gdb(ruta_texto: str, _modificado: int) -> InfoGdb:
     adv: list[str] = []
     capas: list[InfoCapa] = []
     sistemas: dict[int | str, str] = {}
+    descripciones: dict[int | str, str | None] = {}
     cajas = []
     controlador = ""
     for nombre, geometria in listado:
@@ -326,6 +329,7 @@ def _leer_gdb(ruta_texto: str, _modificado: int) -> InfoGdb:
             try:
                 crs = pyproj.CRS.from_user_input(info["crs"])
                 sistemas.setdefault(_epsg(crs) or crs.name, crs.name)
+                descripciones.setdefault(_epsg(crs) or crs.name, None if _epsg(crs) else sistema.describir(crs))
             except Exception:
                 pass
         caja = info.get("total_bounds")
@@ -341,8 +345,9 @@ def _leer_gdb(ruta_texto: str, _modificado: int) -> InfoGdb:
     clave, crs_nombre = next(iter(sistemas.items()))
     epsg = clave if isinstance(clave, int) else None
     if epsg != EPSG_ESPERADO:
-        adv.append(f"El sistema de referencia es EPSG:{epsg or 'desconocido'}; se esperaba EPSG:{EPSG_ESPERADO} "
-                   "(MAGNA-SIRGAS / Origen-Nacional).")
+        actual = f"es EPSG:{epsg}" if epsg else "no tiene código EPSG (sistema local)"
+        adv.append(f"El sistema de referencia {actual}; se esperaba EPSG:{EPSG_ESPERADO} (MAGNA-SIRGAS / "
+                   "Origen-Nacional). Si es el sistema propio de un proyecto, elija la ubicación de tipo proyecto.")
     vacias = [c.nombre for c in capas if c.geometria and c.entidades == 0]
     if vacias:
         adv.append(f"{len(vacias)} de {sum(1 for c in capas if c.geometria)} capas no tienen entidades.")
@@ -353,7 +358,8 @@ def _leer_gdb(ruta_texto: str, _modificado: int) -> InfoGdb:
     formato = {"OpenFileGDB": "File Geodatabase", "FileGDB": "File Geodatabase", "GPKG": "GeoPackage"}.get(controlador, controlador)
     return InfoGdb(ruta=str(ruta), formato=formato or "Base de datos vectorial", capas=capas, epsg=epsg,
                    crs_nombre=crs_nombre, limites=limites, tamano_mb=_tamano_mb(ruta),
-                   escala_del_nombre=escala_del_nombre(ruta), advertencias=adv)
+                   escala_del_nombre=escala_del_nombre(ruta), advertencias=adv,
+                   crs_descripcion=descripciones.get(clave))
 
 
 def _sin_articulo(departamento: str) -> str:
@@ -411,16 +417,7 @@ def nombre_producto(escala: int, divipola: str, fecha: date) -> str:
 
 
 def titulo(u: Ubicacion, escala: int, fecha: date) -> str:
-    partes = ["Cartografía Básica Digital", f"Departamento {u.departamento}"]
-    if u.es_cabecera:
-        if not textos._cabecera_redundante(u):
-            partes.append(f"Municipio de {u.municipio}")
-        partes.append(f"Cabecera Municipal de {u.centro_poblado}")
-    else:
-        if u.municipio:
-            partes.append(f"Municipio de {u.municipio}")
-        if u.centro_poblado:
-            partes.append(f"Centro Poblado {u.centro_poblado}")
+    partes = ["Cartografía Básica Digital", *textos.partes_ubicacion(u)]
     partes += [f"Escala {textos.escala_texto(escala)}", f"Año {fecha.year}"]
     return ". ".join(partes)
 
@@ -458,7 +455,7 @@ def _frase_proceso(s: Solicitud) -> str:
     return " ".join(partes)
 
 
-def resumen(s: Solicitud, u: Ubicacion, escala: int, area_ha: float) -> str:
+def resumen(s: Solicitud, u: Ubicacion, escala: int, area_ha: float, sistema_local: str | None = None) -> str:
     texto = (
         f"Producto cartográfico básico a escala {textos.escala_texto(escala)} que contiene: a) Elementos planimétricos, "
         "obtenidos desde procesos fotogramétricos o fotointerpretación, los cuales son estructurados en una base de datos "
@@ -468,6 +465,7 @@ def resumen(s: Solicitud, u: Ubicacion, escala: int, area_ha: float) -> str:
         f"c) El proceso se realizó con {TIPOS_IMAGEN[s.tipo_imagen]} del sensor {s.sensor} "
         f"{textos.periodo_vuelo(s.fecha_vuelo, s.fecha_vuelo_fin)}."
     )
+    texto += textos.frase_sistema_local(sistema_local)
     if s.con_curvas:
         texto += (" d) Elementos altimétricos, los cuales se obtienen a partir de procesos fotogramétricos o técnicas "
                   "de interferometría.")
@@ -481,7 +479,7 @@ def resumen(s: Solicitud, u: Ubicacion, escala: int, area_ha: float) -> str:
 
 def declaracion_linaje(s: Solicitud, nombre: str, u: Ubicacion, escala: int, area_ha: float, gdb: InfoGdb) -> str:
     """Declaración neutra: describe el producto sin afirmar aprobaciones que nadie ha dado."""
-    crs = f"{gdb.crs_nombre} (EPSG:{gdb.epsg})" if gdb.epsg else gdb.crs_nombre
+    crs = sistema.frase(gdb.crs_nombre, gdb.epsg, gdb.crs_descripcion)
     con_geometria = sum(1 for c in gdb.capas if c.geometria)
     return (
         f"Base de datos vectorial {nombre} {textos.ubicacion_frase(u)}, a escala {textos.escala_texto(escala)}, con una "
@@ -515,6 +513,7 @@ class Propuesta:
     categorias: list[str]
     toponimos: list[str]
     advertencias: list[str] = field(default_factory=list)
+    proposito: str = ""
     raster = None  # este producto no tiene ráster (lo consulta el código común)
 
 
@@ -536,13 +535,13 @@ def proponer(s: Solicitud) -> Propuesta:
     except ErrorGdb as e:
         raise ErrorEntrada(str(e)) from e
     limite = leer_limite(s.limite, s.capa_limite)
-    ubicacion = resolver(s.departamento, s.municipio, s.centro_poblado)
-    adv = list(gdb.advertencias) + list(limite.advertencias)
+    ubicacion = resolver(s.departamento, s.municipio, s.centro_poblado, s.proyecto, s.tipo_proyecto)
+    limite, adv = ajustar_a_proyecto(ubicacion, limite, list(gdb.advertencias) + list(limite.advertencias))
 
     escala = s.escala or gdb.escala_del_nombre
     if not escala:
         raise ErrorEntrada("Indique la escala del producto: no se pudo deducir del nombre de la base de datos "
-                           "(se espera Carto{escala}_{DIVIPOLA}_{AAAAMMDD}).")
+                           "(se espera Carto{escala}_{DIVIPOLA}_{AAAAMMDD}; en un proyecto, escríbala en el formulario).")
     if s.escala and gdb.escala_del_nombre and s.escala != gdb.escala_del_nombre:
         adv.append(f"La escala indicada ({textos.escala_texto(s.escala)}) no coincide con la del nombre de la base de datos "
                    f"({textos.escala_texto(gdb.escala_del_nombre)}).")
@@ -566,16 +565,18 @@ def proponer(s: Solicitud) -> Propuesta:
         toponimos, avisos = extraer_toponimos(gdb, ubicacion)
         adv += avisos
 
-    nombre = s.nombre_producto.strip() or nombre_producto(escala, ubicacion.codigo, s.fecha_vuelo)
+    nombre = s.nombre_producto.strip() or (nombre_de_archivo(s.gdb) if ubicacion.es_proyecto else
+                                           nombre_producto(escala, ubicacion.codigo, s.fecha_vuelo))
     palabras = [p.strip() for p in s.palabras_clave if p.strip()] or (
         PALABRAS_CON_CURVAS if s.con_curvas else PALABRAS_SIN_CURVAS)
     categorias = s.categorias or (CATEGORIAS_CON_CURVAS if s.con_curvas else CATEGORIAS_SIN_CURVAS)
     return Propuesta(
         gdb=gdb, limite=limite, ubicacion=ubicacion, nombre=nombre, titulo=titulo(ubicacion, escala, s.fecha_vuelo),
-        resumen=resumen(s, ubicacion, escala, limite.area_ha),
+        resumen=resumen(s, ubicacion, escala, limite.area_ha, gdb.crs_descripcion),
         declaracion=declaracion_linaje(s, nombre, ubicacion, escala, limite.area_ha, gdb),
         escala=textos.escala_texto(escala), escala_denominador=escala, palabras_clave=list(palabras),
         categorias=list(categorias), toponimos=toponimos, advertencias=adv,
+        proposito=proposito_efectivo(s, ubicacion, PROPOSITO),
     )
 
 
@@ -883,6 +884,7 @@ def generar(s: Solicitud) -> Resultado:
         raise ErrorEntrada(f"La carpeta de salida no existe: {carpeta}")
 
     p = proponer(s)
+    s = s.model_copy(update={"proposito": p.proposito})
     adv = list(p.advertencias)
     base = _nombre_archivo(p.nombre)
     ruta_xml = carpeta / f"{base}.xml"

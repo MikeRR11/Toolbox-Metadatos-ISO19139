@@ -239,7 +239,7 @@ def _calculado(p) -> dict:
             "ciclos_compresion": getattr(p, "ciclos_compresion", None),
             "gsd_cm": raster.gsd_cm if raster else None, "area_ha": p.limite.area_ha,
             "palabras_clave": getattr(p, "palabras_clave", None), "categorias": getattr(p, "categorias", None),
-            "advertencias": p.advertencias}
+            "proposito": getattr(p, "proposito", None), "advertencias": p.advertencias}
 
 
 def _respuesta(r) -> dict:

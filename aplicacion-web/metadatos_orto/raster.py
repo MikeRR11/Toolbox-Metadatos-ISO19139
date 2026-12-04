@@ -9,6 +9,8 @@ import numpy as np
 import rasterio
 from rasterio.enums import ColorInterp
 
+from . import sistema
+
 EPSG_ESPERADO = 9377  # MAGNA-SIRGAS 2018 / Origen-Nacional
 
 _BANDAS_POR_COLOR = {
@@ -59,6 +61,8 @@ class InfoRaster:
     megapixeles: float
     tamano_mb: float
     nodata: float | None
+    crs_descripcion: str | None = None  # parámetros de la proyección cuando no hay código EPSG
+    crs_wkt: str = ""
     advertencias: list[str] = field(default_factory=list)
 
     def como_dict(self) -> dict:
@@ -91,10 +95,11 @@ def leer_raster(ruta: str | os.PathLike) -> InfoRaster:
         adv: list[str] = []
         if ds.crs is None:
             raise ErrorRaster("El ráster no tiene sistema de referencia definido; no se puede generar el metadato.")
-        epsg = ds.crs.to_epsg() or ds.crs.to_epsg(confidence_threshold=20)  # WKT de Esri
+        epsg = ds.crs.to_epsg() or sistema.epsg_de(ds.crs.to_wkt())  # reconoce también el WKT de Esri
         if epsg != EPSG_ESPERADO:
-            adv.append(f"El sistema de referencia es EPSG:{epsg or 'desconocido'}; se esperaba EPSG:{EPSG_ESPERADO} "
-                       "(MAGNA-SIRGAS / Origen-Nacional).")
+            actual = f"es EPSG:{epsg}" if epsg else "no tiene código EPSG (sistema local)"
+            adv.append(f"El sistema de referencia {actual}; se esperaba EPSG:{EPSG_ESPERADO} (MAGNA-SIRGAS / "
+                       "Origen-Nacional). Si es el sistema propio de un proyecto, elija la ubicación de tipo proyecto.")
         if not ds.crs.is_projected:
             adv.append("El sistema de referencia es geográfico (grados): el GSD no puede expresarse en centímetros.")
         try:
@@ -149,5 +154,7 @@ def leer_raster(ruta: str | os.PathLike) -> InfoRaster:
             calidad_jpeg=int(calidad) if calidad and str(calidad).isdigit() else None,
             vistas_reducidas=list(vistas), megapixeles=round(w * h / 1e6, 2),
             tamano_mb=round(ruta.stat().st_size / 1024 / 1024, 2),
-            nodata=float(ds.nodata) if ds.nodata is not None else None, advertencias=adv,
+            nodata=float(ds.nodata) if ds.nodata is not None else None,
+            crs_descripcion=None if epsg else sistema.describir(ds.crs.to_wkt()), crs_wkt=ds.crs.to_wkt(),
+            advertencias=adv,
         )

@@ -9,6 +9,8 @@ import pyogrio
 import pyproj
 import shapely
 
+from . import sistema
+
 EPSG_AREA = 9377  # el área se mide en MAGNA-SIRGAS / Origen-Nacional (metros)
 MAX_ENTIDADES = 100_000
 
@@ -35,6 +37,7 @@ class InfoLimite:
     sur: float
     norte: float
     limites_nativos: tuple[float, float, float, float]
+    area_nativa_ha: float | None = None  # área plana en el sistema propio de la capa, si es proyectado en metros
     advertencias: list[str] = field(default_factory=list)
 
     def como_dict(self) -> dict:
@@ -78,8 +81,7 @@ def leer_limite(ruta: str | os.PathLike, capa: str = "") -> InfoLimite:
     if not meta.get("crs"):
         raise ErrorLimite("La capa de límite no tiene sistema de referencia definido.")
     crs = pyproj.CRS.from_user_input(meta["crs"])
-    # El WKT de Esri de Origen-Nacional (capas de una .gdb) no se reconoce con la confianza por defecto.
-    epsg = crs.to_epsg() or crs.to_epsg(min_confidence=20)
+    epsg = sistema.epsg_de(crs)  # reconoce también el WKT de Esri de Origen-Nacional (shapefiles, .gdb)
 
     geom = shapely.force_2d(shapely.union_all([shapely.make_valid(g) for g in poligonos]))
     if len(poligonos) > 1:
@@ -94,6 +96,10 @@ def leer_limite(ruta: str | os.PathLike, capa: str = "") -> InfoLimite:
         geom_area = transformar(a_9377, geom)
         adv.append(f"El límite no está en EPSG:{EPSG_AREA}; se reproyectó para calcular el área.")
 
+    area_nativa = None
+    if crs.is_projected and crs.axis_info and crs.axis_info[0].unit_conversion_factor:
+        area_nativa = geom.area * crs.axis_info[0].unit_conversion_factor ** 2 / 10_000
+
     # Rectángulo geográfico: se densifica para que la reproyección no recorte curvas.
     paso = max(geom.length / 2000, 1e-9)
     a_wgs84 = pyproj.Transformer.from_crs(crs, "EPSG:4326", always_xy=True).transform
@@ -105,7 +111,7 @@ def leer_limite(ruta: str | os.PathLike, capa: str = "") -> InfoLimite:
         ruta=str(ruta), capa=capa, entidades=len(poligonos), epsg=epsg,
         area_ha=geom_area.area / 10_000, area_geodesica_ha=area_geod / 10_000,
         oeste=oeste, este=este, sur=sur, norte=norte,
-        limites_nativos=tuple(geom.bounds), advertencias=adv,
+        limites_nativos=tuple(geom.bounds), area_nativa_ha=area_nativa, advertencias=adv,
     )
 
 

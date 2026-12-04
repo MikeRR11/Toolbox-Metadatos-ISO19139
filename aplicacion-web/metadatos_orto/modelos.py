@@ -201,6 +201,8 @@ class Solicitud(BaseModel):
     departamento: str = Field(description="Código DIVIPOLA de 2 dígitos")
     municipio: str = ""
     centro_poblado: str = ""
+    proyecto: str = ""  # sitio o nombre del proyecto: si se indica, la ubicación es un proyecto y no una división municipal
+    tipo_proyecto: str = ""  # p. ej. "Proyecto de ingeniería"
     fecha_vuelo: date
     fecha_vuelo_fin: date | None = None
     sensor: str
