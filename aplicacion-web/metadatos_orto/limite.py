@@ -43,7 +43,8 @@ class InfoLimite:
 
 def listar_capas(ruta: str | os.PathLike) -> list[str]:
     try:
-        return [str(nombre) for nombre, _tipo in pyogrio.list_layers(str(ruta))]
+        # Las .gdb listan también tablas sin geometría (p. ej. las internas de topología): no sirven de límite.
+        return [str(nombre) for nombre, tipo in pyogrio.list_layers(str(ruta)) if tipo]
     except Exception as e:
         raise ErrorLimite(f"No se pudo abrir el archivo de límite ({e}).") from e
 
@@ -77,6 +78,8 @@ def leer_limite(ruta: str | os.PathLike, capa: str = "") -> InfoLimite:
     if not meta.get("crs"):
         raise ErrorLimite("La capa de límite no tiene sistema de referencia definido.")
     crs = pyproj.CRS.from_user_input(meta["crs"])
+    # El WKT de Esri de Origen-Nacional (capas de una .gdb) no se reconoce con la confianza por defecto.
+    epsg = crs.to_epsg() or crs.to_epsg(min_confidence=20)
 
     geom = shapely.force_2d(shapely.union_all([shapely.make_valid(g) for g in poligonos]))
     if len(poligonos) > 1:
@@ -84,7 +87,7 @@ def leer_limite(ruta: str | os.PathLike, capa: str = "") -> InfoLimite:
 
     # Área plana en Origen-Nacional (igual que SHAPE@AREA del toolbox cuando la capa está en EPSG:9377).
     crs_area = pyproj.CRS.from_epsg(EPSG_AREA)
-    if crs.equals(crs_area):
+    if epsg == EPSG_AREA or crs.equals(crs_area):
         geom_area = geom
     else:
         a_9377 = pyproj.Transformer.from_crs(crs, crs_area, always_xy=True).transform
@@ -99,7 +102,7 @@ def leer_limite(ruta: str | os.PathLike, capa: str = "") -> InfoLimite:
     area_geod = abs(pyproj.Geod(ellps="GRS80").geometry_area_perimeter(geom_wgs84)[0])
 
     return InfoLimite(
-        ruta=str(ruta), capa=capa, entidades=len(poligonos), epsg=crs.to_epsg(),
+        ruta=str(ruta), capa=capa, entidades=len(poligonos), epsg=epsg,
         area_ha=geom_area.area / 10_000, area_geodesica_ha=area_geod / 10_000,
         oeste=oeste, este=este, sur=sur, norte=norte,
         limites_nativos=tuple(geom.bounds), advertencias=adv,

@@ -201,3 +201,21 @@ def test_pdf_completo_con_miniatura(datos, tmp_path):
     texto = _texto_pdf(r.ruta_pdf)
     assert "Insumo para catastro <urbano> & rural." in texto and "Distribuciones Geo" in texto
     assert "Has Pyramids TRUE" in texto
+
+
+def test_limite_con_wkt_de_esri_no_se_reproyecta(tmp_path):
+    """Una capa con el WKT de Esri de Origen-Nacional (shapefile, .gdb) se reconoce como EPSG:9377."""
+    import numpy as np
+    import pyogrio
+    import pyproj
+    import shapely
+    from metadatos_orto.limite import leer_limite
+
+    wkt = pyproj.CRS.from_epsg(9377).to_wkt("WKT1_ESRI")
+    poligono = shapely.box(5006002, 2192972, 5006038, 2192998)
+    ruta = tmp_path / "limite_esri.shp"
+    pyogrio.raw.write(str(ruta), geometry=np.array([shapely.to_wkb(poligono)], dtype=object), field_data=[],
+                      fields=[], crs=wkt, geometry_type="Polygon")
+    info = leer_limite(ruta)
+    assert info.epsg == 9377 and not [a for a in info.advertencias if "reproyectó" in a]
+    assert abs(info.area_ha - poligono.area / 10_000) < 1e-9

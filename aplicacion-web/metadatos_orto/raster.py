@@ -91,7 +91,7 @@ def leer_raster(ruta: str | os.PathLike) -> InfoRaster:
         adv: list[str] = []
         if ds.crs is None:
             raise ErrorRaster("El ráster no tiene sistema de referencia definido; no se puede generar el metadato.")
-        epsg = ds.crs.to_epsg()
+        epsg = ds.crs.to_epsg() or ds.crs.to_epsg(confidence_threshold=20)  # WKT de Esri
         if epsg != EPSG_ESPERADO:
             adv.append(f"El sistema de referencia es EPSG:{epsg or 'desconocido'}; se esperaba EPSG:{EPSG_ESPERADO} "
                        "(MAGNA-SIRGAS / Origen-Nacional).")

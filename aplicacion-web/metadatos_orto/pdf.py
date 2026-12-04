@@ -59,12 +59,14 @@ FRECUENCIAS = {
 }
 PRESENTACION = {
     "imageDigital": "Digital image", "imageHardcopy": "Hardcopy image", "mapDigital": "Digital map",
-    "documentDigital": "Digital document",
+    "documentDigital": "Digital document", "modelDigital": "Digital model", "tableDigital": "Digital table",
 }
 REPRESENTACION = {"vector": "vector", "grid": "grid", "textTable": "text table", "tin": "TIN",
                   "stereoModel": "stereo model", "video": "video"}
 IDIOMAS = {"spa": "Spanish; Castilian", "eng": "English"}
 JUEGOS = {"utf8": "utf8 - 8 bit UCS Transfer Format"}
+CONTENIDO = {"image": "Image", "thematicClassification": "Thematic classification",
+             "physicalMeasurement": "Physical measurement"}
 TIPOS_PIXEL = {"u": "unsigned integer", "i": "signed integer", "f": "floating point"}
 
 
@@ -450,7 +452,8 @@ def generar_pdf(xml: bytes | str | os.PathLike, ruta_pdf: str | os.PathLike, ras
     img = ".//gmd:contentInfo/gmd:MD_ImageDescription"
     seccion("Spatial Data Content")
     p("Image Description", "CategoryHeader")
-    p("<b>Type of information</b> Image", "Level1Item")
+    contenido = x.texto(f"{img}/gmd:contentType/gmd:MD_CoverageContentTypeCode/@codeListValue", defecto="image")
+    p(f"<b>Type of information</b> {CONTENIDO.get(contenido, contenido)}", "Level1Item")
     esp(0.2)
     atributo = x.texto(f"{img}/gmd:attributeDescription/gco:RecordType", defecto="Niveles digitales")
     p(f"<b>Attribute described by cell values </b> {escape(atributo)}", "Level1Item")
@@ -477,7 +480,7 @@ def generar_pdf(xml: bytes | str | os.PathLike, ruta_pdf: str | os.PathLike, ras
         p(f"<b>Number of bits per value</b> {b('gmd:bitsPerValue/gco:Integer')}", "Level1Item")
         esp(0.2)
 
-    campo("Percent Cloud Cover", x.texto(f"{img}/gmd:cloudCoverPercentage/gco:Real", defecto="No aplica"))
+    campo("Percent Cloud Cover", x.texto(f"{img}/gmd:cloudCoverPercentage/gco:Real"))  # se omite si no aplica
     campo("Number of lossy compression cycles",
           x.texto(f"{img}/gmd:compressionGenerationQuantity/gco:Integer", defecto="No disponible"))
     indicadores = [
