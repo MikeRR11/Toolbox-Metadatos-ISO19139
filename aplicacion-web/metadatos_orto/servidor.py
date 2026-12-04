@@ -16,6 +16,7 @@ from .generador import ErrorEntrada, generar, proponer
 from .limite import ErrorLimite, leer_limite, listar_capas
 from .miniatura import MiniaturaRequiereConfirmacion, puede_tardar
 from .modelos import Solicitud, opciones
+from .productos import gdb as prod_gdb, mdt as prod_mdt, sensores
 from .raster import ErrorRaster, leer_raster
 from .validador import validar_xml
 
@@ -25,6 +26,8 @@ EXTENSIONES = {
     "raster": {".tif", ".tiff"},
     "limite": {".shp", ".gpkg", ".geojson", ".json", ".kml", ".gml", ".fgb"},
     "xml": {".xml"},
+    "gdb": {".gpkg"},
+    "insumo": {".tif", ".tiff", ".gpkg"},
     "carpeta": set(),
 }
 
@@ -83,8 +86,17 @@ def _traducir_errores(fn):
 # ------------------------------------------------------------------ catálogos
 @app.get("/api/opciones")
 def api_opciones():
+    base = Solicitud.model_fields
+    productos = {
+        "orto": {"palabras_clave": base["palabras_clave"].get_default(call_default_factory=True),
+                 "categorias": base["categorias"].get_default(call_default_factory=True), "proposito": "",
+                 "formato": "GeoTIFF"},
+        "mdt": {"palabras_clave": list(prod_mdt.PALABRAS_CLAVE), "categorias": ["elevation"],
+                "proposito": prod_mdt.PROPOSITO, "formato": "GeoTIFF"},
+        "gdb": {"palabras_clave": [], "categorias": [], "formato": "", **prod_gdb.opciones()},
+    }
     return {**opciones(), "version": __version__, "departamentos": divipola.departamentos(),
-            "carpeta_inicial": str(Path.home())}
+            "carpeta_inicial": str(Path.home()), "sensores": sensores(), "productos": productos}
 
 
 @app.get("/api/divipola/municipios")
@@ -136,7 +148,7 @@ def api_explorar(ruta: str = "", tipo: str = "raster"):
                     continue
                 try:
                     if e.is_dir():
-                        if tipo == "limite" and e.name.lower().endswith(".gdb"):
+                        if tipo in ("limite", "gdb", "insumo") and e.name.lower().endswith(".gdb"):
                             archivos.append({"nombre": e.name, "ruta": e.path, "tamano": None})
                         else:
                             carpetas.append({"nombre": e.name, "ruta": e.path})
@@ -189,6 +201,7 @@ def api_pdf(ruta: str):
 # ------------------------------------------------------------------ análisis y generación
 class PeticionAnalisis(BaseModel):
     raster: str = ""
+    gdb: str = ""
     limite: str = ""
     capa_limite: str = ""
 
@@ -196,7 +209,12 @@ class PeticionAnalisis(BaseModel):
 @app.post("/api/analizar")
 def api_analizar(p: PeticionAnalisis):
     """Lee cabeceras del ráster y del límite; cada uno informa su propio error."""
-    salida: dict = {"raster": None, "limite": None, "capas": [], "errores": {}}
+    salida: dict = {"raster": None, "gdb": None, "limite": None, "capas": [], "errores": {}}
+    if p.gdb.strip():
+        try:
+            salida["gdb"] = prod_gdb.leer_gdb(p.gdb.strip()).como_dict()
+        except ValueError as e:
+            salida["errores"]["gdb"] = str(e)
     if p.raster.strip():
         try:
             info = leer_raster(p.raster.strip())
@@ -214,9 +232,21 @@ def api_analizar(p: PeticionAnalisis):
 
 
 def _calculado(p) -> dict:
+    """Valores propuestos, comunes a los tres productos (lo que no aplica queda en None)."""
+    raster = getattr(p, "raster", None)
     return {"nombre": p.nombre, "titulo": p.titulo, "resumen": p.resumen, "declaracion": p.declaracion,
-            "escala": p.escala, "nombres_bandas": p.nombres_bandas, "ciclos_compresion": p.ciclos_compresion,
-            "gsd_cm": p.raster.gsd_cm, "area_ha": p.limite.area_ha, "advertencias": p.advertencias}
+            "escala": p.escala, "nombres_bandas": getattr(p, "nombres_bandas", None),
+            "ciclos_compresion": getattr(p, "ciclos_compresion", None),
+            "gsd_cm": raster.gsd_cm if raster else None, "area_ha": p.limite.area_ha,
+            "palabras_clave": getattr(p, "palabras_clave", None), "categorias": getattr(p, "categorias", None),
+            "advertencias": p.advertencias}
+
+
+def _respuesta(r) -> dict:
+    return {"ruta_xml": str(r.ruta_xml), "ruta_miniatura": str(r.ruta_miniatura) if r.ruta_miniatura else None,
+            "ruta_pdf": str(r.ruta_pdf) if r.ruta_pdf else None,
+            "xml": r.xml.decode("utf-8"), "reporte": r.reporte.como_dict(), "advertencias": r.advertencias,
+            "calculado": _calculado(r.propuesta)}
 
 
 @app.post("/api/proponer")
@@ -226,11 +256,27 @@ def api_proponer(s: Solicitud):
 
 @app.post("/api/generar")
 def api_generar(s: Solicitud):
-    r = _traducir_errores(lambda: generar(s))
-    return {"ruta_xml": str(r.ruta_xml), "ruta_miniatura": str(r.ruta_miniatura) if r.ruta_miniatura else None,
-            "ruta_pdf": str(r.ruta_pdf) if r.ruta_pdf else None,
-            "xml": r.xml.decode("utf-8"), "reporte": r.reporte.como_dict(), "advertencias": r.advertencias,
-            "calculado": _calculado(r.propuesta)}
+    return _respuesta(_traducir_errores(lambda: generar(s)))
+
+
+@app.post("/api/mdt/proponer")
+def api_mdt_proponer(s: prod_mdt.Solicitud):
+    return _calculado(_traducir_errores(lambda: prod_mdt.proponer(s)))
+
+
+@app.post("/api/mdt/generar")
+def api_mdt_generar(s: prod_mdt.Solicitud):
+    return _respuesta(_traducir_errores(lambda: prod_mdt.generar(s)))
+
+
+@app.post("/api/gdb/proponer")
+def api_gdb_proponer(s: prod_gdb.Solicitud):
+    return _calculado(_traducir_errores(lambda: prod_gdb.proponer(s)))
+
+
+@app.post("/api/gdb/generar")
+def api_gdb_generar(s: prod_gdb.Solicitud):
+    return _respuesta(_traducir_errores(lambda: prod_gdb.generar(s)))
 
 
 class PeticionValidar(BaseModel):
@@ -293,7 +339,7 @@ def api_xml_guardar(p: PeticionGuardar):
 
 class PeticionPdf(BaseModel):
     ruta: str
-    raster: str = ""
+    raster: str = ""  # insumo del metadato: la ortoimagen o el MDT, o la GDB si el metadato es vectorial
 
 
 @app.post("/api/xml/pdf")
@@ -306,11 +352,16 @@ def api_xml_pdf(p: PeticionPdf):
     if not raiz.tag.endswith("}MD_Metadata"):
         raise ErrorApi("El archivo no es un metadato ISO 19139 (la raíz no es gmd:MD_Metadata).")
     advertencias = []
-    raster = None
+    vectorial = bool(raiz.xpath(".//gmd:spatialRepresentationType/gmd:MD_SpatialRepresentationTypeCode"
+                                "[@codeListValue='vector']", namespaces=NS))
+    insumo = None
     if p.raster.strip():
-        raster = _traducir_errores(lambda: leer_raster(p.raster.strip()))
+        leer = prod_gdb.leer_gdb if vectorial else leer_raster
+        insumo = _traducir_errores(lambda: leer(p.raster.strip()))
+    elif vectorial:
+        advertencias.append("No se indicó la GDB: el PDF no incluye su extensión en el sistema de coordenadas.")
     else:
-        advertencias.append("No se indicó la ortoimagen: el PDF no incluye las propiedades del ráster "
+        advertencias.append("No se indicó el ráster: el PDF no incluye sus propiedades "
                             "ni la extensión en su sistema de coordenadas.")
     nombres = raiz.xpath("string(.//gmd:graphicOverview/gmd:MD_BrowseGraphic/gmd:fileName/gco:CharacterString)",
                          namespaces=NS).strip()
@@ -318,7 +369,11 @@ def api_xml_pdf(p: PeticionPdf):
     candidatas.append(archivo.with_name(f"{archivo.stem}_miniatura.png"))
     miniatura = next((c for c in candidatas if c.is_file() and c.suffix.lower() in {".png", ".jpg", ".jpeg"}), None)
     try:
-        ruta_pdf = generar_pdf(contenido, archivo.with_suffix(".pdf"), raster, miniatura)
+        if vectorial:
+            from .pdf_gdb import generar_pdf as generar_pdf_gdb
+            ruta_pdf = generar_pdf_gdb(contenido, archivo.with_suffix(".pdf"), insumo, miniatura)
+        else:
+            ruta_pdf = generar_pdf(contenido, archivo.with_suffix(".pdf"), insumo, miniatura)
     except PermissionError as e:
         raise ErrorApi("No se pudo escribir el PDF: ciérrelo si está abierto en otro programa.") from e
     return {"ruta_pdf": str(ruta_pdf), "advertencias": advertencias, "con_miniatura": miniatura is not None}

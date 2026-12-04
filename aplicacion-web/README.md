@@ -1,6 +1,7 @@
-# Metadatos ISO 19139 de ortoimágenes — aplicación web local
+# Metadatos ISO 19139 de ortoimagen, MDT y GDB vectorial — aplicación web local
 
-Genera el metadato **ISO 19139 / ISO 19115** de una ortoimagen sin ArcGIS ni `arcpy`, y lo valida contra los
+Genera el metadato **ISO 19139 / ISO 19115** y su PDF para tres productos —ortoimagen, modelo digital de
+terreno (MDT) y base de datos vectorial (GDB o GeoPackage)— sin ArcGIS ni `arcpy`, y lo valida contra los
 esquemas XSD oficiales. La interfaz es web, pero todo corre en su equipo: el servidor solo escucha en
 `127.0.0.1` y lee la ortoimagen y el polígono límite por su ruta local. Nada se sube a internet.
 
@@ -69,6 +70,22 @@ muestra el resultado de la validación, las advertencias y el XML.
 licencia, propósito, palabras clave, categorías, procesamiento, sensor) en
 `%USERPROFILE%\.metadatos-orto\perfil.json`; se carga solo al abrir la aplicación. Los datos del producto
 (rutas, ubicación, fechas, título, resumen) no se guardan.
+
+### Los tres productos
+
+Arriba del formulario se elige el producto; el formulario muestra solo los campos que le corresponden y
+cambia los valores por defecto (propósito, palabras clave, categoría ISO, formato).
+
+| Producto | Insumo | Nombre del archivo | Campos propios |
+|---|---|---|---|
+| Ortoimagen | GeoTIFF | `Orto{GSD cm}_Metadato_{DIVIPOLA}_{fecha}` | % de nubes, nombres de bandas |
+| MDT | GeoTIFF de elevación | `MDT{malla m}_Metadato_{DIVIPOLA}_{fecha}` (0,5 m → `MDT0p5`) | generado con puntos LIDAR o con imágenes; cálculo de elevación mínima y máxima |
+| GDB vectorial | `.gdb` o `.gpkg` | `Carto{escala}_Metadato_{DIVIPOLA}_{fecha}` | imágenes fuente, modo de captura, año de captura, compilación toponímica, curvas de nivel, limitación de uso |
+
+En la GDB la escala se toma del nombre (`Carto2000_…`); si el nombre no la trae, hay que indicarla. Los
+nombres geográficos de la capa `NGeogr` pasan a palabras clave de lugar. Su miniatura es un dibujo de las
+capas con colores por tema (no usa la simbología `.stylx` de ArcGIS) y su PDF sigue el diseño del PDF de GDB
+(con «Data Quality» en lugar de las secciones de ráster). Leer una GDB con muchas capas tarda unos segundos.
 
 ### Miniatura
 
@@ -180,7 +197,10 @@ metadatos_orto/
   validador.py            XSD + listas de códigos + reglas ISO 19115
   raster.py  limite.py    lectura de cabeceras (rasterio, pyogrio, pyproj, shapely)
   miniatura.py            PNG a partir de las vistas reducidas
-  pdf.py                  Metadato en PDF (ReportLab), mismo diseño de los PDF de GDB y MDT
+  pdf.py                  Metadato en PDF (ReportLab) de ortoimagen y MDT
+  pdf_gdb.py              Metadato en PDF de la base vectorial
+  productos/mdt.py        Metadato del MDT
+  productos/gdb.py        Metadato de la GDB vectorial (lectura con pyogrio)
   textos.py  divipola.py  redacción en español y DIVIPOLA
   modelos.py  perfil.py   entradas del formulario y perfil de la organización
   datos/divipola.json     33 departamentos, 1 123 municipios, 7 834 centros poblados

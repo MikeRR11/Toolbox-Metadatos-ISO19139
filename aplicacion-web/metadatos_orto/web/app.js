@@ -4,6 +4,16 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const form = $("#formulario");
 let OPC = {};
 let ultimoAnalisis = null;
+const producto = () => $('input[name="producto"]:checked').value;
+const API_PRODUCTO = { orto: "/api", mdt: "/api/mdt", gdb: "/api/gdb" };
+const TEXTOS_PRODUCTO = {
+  orto: { raster: "Ortoimagen (GeoTIFF)", fecha: "Fecha del vuelo", nombre: "Orto{GSD}_{DIVIPOLA}_{AAAAMMDD}", escala: "según el GSD",
+          titulo: "Ortoimagen. Departamento de … GSD … cm. Año …", resumen: "Se redacta con ubicación, área, GSD, escala, sensor y fecha del vuelo." },
+  mdt: { raster: "Modelo digital de terreno (GeoTIFF)", fecha: "Fecha del vuelo", nombre: "MDT{malla}_{DIVIPOLA}_{AAAAMMDD}", escala: "según la malla",
+         titulo: "Modelo Digital de Terreno. Departamento de … Malla … m. Año …", resumen: "Se redacta con ubicación, área, malla, escala, insumo y fecha del vuelo." },
+  gdb: { raster: "", fecha: "Fecha de las imágenes fuente", nombre: "Carto{escala}_{DIVIPOLA}_{AAAAMMDD}", escala: "la del nombre Carto{escala}_…",
+         titulo: "Cartografía básica vectorial. Departamento de … Escala 1:… Año …", resumen: "Se redacta con ubicación, área, escala, modo de captura, sensor y fechas." },
+};
 
 // ------------------------------------------------------------------ utilidades
 async function api(ruta, cuerpo, metodo) {
@@ -39,7 +49,7 @@ function leerCampo(el) {
 }
 function leerFormulario() {
   const datos = {};
-  for (const el of $$("[name]", form)) poner(datos, el.name, leerCampo(el));
+  for (const el of $$("[name]", form)) if (!el.closest("[data-solo].oculto")) poner(datos, el.name, leerCampo(el));
   datos.categorias = $$("#categorias input:checked").map((c) => c.value);
   datos.informes = $$("#informes .informe").map((caja) => {
     const inf = {};
@@ -118,10 +128,46 @@ async function iniciar() {
   form.elements.departamento.innerHTML = opcion("", "Seleccione…") +
     OPC.departamentos.map((d) => opcion(d.codigo, `${d.codigo} · ${d.nombre.replace(/^(de|del) /, "")}`)).join("");
 
+  llenar(form.elements.tipo_imagen, OPC.productos.gdb.tipos_imagen);
+  form.elements.tipo_imagen.value = "aerea";
+  llenar(form.elements.modo_captura, OPC.productos.gdb.modos_captura);
+  form.elements.limitacion_uso.value = OPC.productos.gdb.limitacion_uso;
+  $("#lista-sensores").innerHTML = OPC.sensores.map((s) => `<option value="${esc(s)}">`).join("");
+  $("#lista-escalas").innerHTML = OPC.productos.gdb.escalas.map((e) => `<option value="${e}">`).join("");
+
   const perfil = await api("/api/perfil");
   aplicarPerfil(perfil.datos);
+  aplicarProducto();
   if (Object.keys(perfil.datos).length) estado($("#estado"), "Perfil de la organización cargado.");
 }
+
+// ------------------------------------------------------------------ producto
+// Muestra solo los campos del producto elegido y cambia los valores por defecto que dependen de él.
+const iguales = (a, b) => a.length === b.length && a.every((v) => b.includes(v));
+function aplicarProducto() {
+  const p = producto(), t = TEXTOS_PRODUCTO[p], def = OPC.productos[p], todos = Object.values(OPC.productos);
+  $$("[data-solo]").forEach((el) => el.classList.toggle("oculto", !el.dataset.solo.split(" ").includes(p)));
+  if (t.raster) $("#rotulo-raster").textContent = t.raster;
+  $("#rotulo-fecha").textContent = t.fecha;
+  form.elements.nombre_producto.placeholder = t.nombre;
+  form.elements.escala.placeholder = t.escala;
+  form.elements.titulo.placeholder = t.titulo;
+  form.elements.resumen.placeholder = t.resumen;
+  // Solo se reemplaza lo que sigue siendo un valor por defecto de otro producto: lo escrito a mano se respeta.
+  const claves = leerCampo(form.elements.palabras_clave);
+  if (!claves.length || todos.some((o) => iguales(claves, o.palabras_clave))) form.elements.palabras_clave.value = def.palabras_clave.join(", ");
+  const cats = $$("#categorias input:checked").map((c) => c.value);
+  if (!cats.length || todos.some((o) => iguales(cats, o.categorias))) $$("#categorias input").forEach((c) => { c.checked = def.categorias.includes(c.value); });
+  const prop = form.elements.proposito.value.trim();
+  if (!prop || todos.some((o) => o.proposito === prop)) form.elements.proposito.value = def.proposito;
+  const fmt = form.elements.formato_nombre.value.trim();
+  if (!fmt || todos.some((o) => o.formato === fmt)) form.elements.formato_nombre.value = def.formato;
+  form.elements.formato_nombre.placeholder = p === "gdb" ? "según el archivo (File Geodatabase o GeoPackage)" : "";
+  $("#btn-proposito").classList.toggle("oculto", p !== "orto");
+  $("#analisis").classList.add("oculto"); $("#resultado").classList.add("oculto"); estado($("#estado-analisis"), "");
+  limpiarErrores();
+}
+$$('input[name="producto"]').forEach((r) => r.addEventListener("change", aplicarProducto));
 
 // ------------------------------------------------------------------ DIVIPOLA
 form.elements.departamento.addEventListener("change", async (e) => {
@@ -151,8 +197,9 @@ function pintarAnalisis(a) {
   let html = "";
   if (a.raster || a.errores.raster) {
     const r = a.raster;
-    html += tarjeta("Ortoimagen", r ? [
-      ["GSD", r.crs_proyectado ? `${num(r.gsd_cm, 1)} cm` : "no aplica (grados)"],
+    html += tarjeta(producto() === "mdt" ? "Modelo digital de terreno" : "Ortoimagen", r ? [
+      producto() === "mdt" ? ["Malla", r.crs_proyectado ? `${num(r.gsd_cm / 100, 2)} m` : "no aplica (grados)"]
+        : ["GSD", r.crs_proyectado ? `${num(r.gsd_cm, 1)} cm` : "no aplica (grados)"],
       ["Dimensiones", `${r.columnas.toLocaleString("es-CO")} × ${r.filas.toLocaleString("es-CO")} px (${num(r.megapixeles, 1)} MP)`],
       ["Bandas", r.bandas.map((b) => `${esc(b.nombre)} (${b.bits} bits)`).join(", ")],
       ["Sistema de referencia", `${esc(r.crs_nombre)}${r.epsg ? ` · EPSG:${r.epsg}` : ""}`],
@@ -162,6 +209,18 @@ function pintarAnalisis(a) {
       ["Vistas reducidas", r.vistas_reducidas.length ? r.vistas_reducidas.map((v) => `1:${v}`).join(", ") : "no tiene"],
       ["Tamaño", `${num(r.tamano_mb, 1)} MB`],
     ] : [], r?.advertencias, a.errores.raster);
+  }
+  if (a.gdb || a.errores.gdb) {
+    const g = a.gdb;
+    const conGeometria = g ? g.capas.filter((c) => c.geometria) : [];
+    html += tarjeta("Base de datos vectorial", g ? [
+      ["Formato", esc(g.formato)],
+      ["Capas", `${conGeometria.length} con geometría`],
+      ["Entidades", Number(g.entidades).toLocaleString("es-CO")],
+      ["Sistema de referencia", `${esc(g.crs_nombre)}${g.epsg ? ` · EPSG:${g.epsg}` : ""}`],
+      ["Escala del nombre", g.escala_del_nombre ? `1:${Number(g.escala_del_nombre).toLocaleString("es-CO")}` : "no se deduce: indíquela"],
+      ["Tamaño", `${num(g.tamano_mb, 1)} MB`],
+    ] : [], g?.advertencias, a.errores.gdb);
   }
   if (a.limite || a.errores.limite) {
     const l = a.limite;
@@ -193,10 +252,10 @@ function pintarAnalisis(a) {
 async function analizar() {
   const boton = $("#btn-analizar"), est = $("#estado-analisis");
   const d = leerFormulario();
-  if (!d.raster && !d.limite) { estado(est, "Indique la ruta de la ortoimagen o del límite.", "fallo"); return null; }
-  ocupado(boton, true); estado(est, "Leyendo cabeceras…");
+  if (!d.raster && !d.gdb && !d.limite) { estado(est, "Indique la ruta del producto o del límite.", "fallo"); return null; }
+  ocupado(boton, true); estado(est, d.gdb ? "Leyendo las capas de la base de datos (puede tardar unos segundos)…" : "Leyendo cabeceras…");
   try {
-    ultimoAnalisis = await api("/api/analizar", { raster: d.raster, limite: d.limite, capa_limite: d.capa_limite });
+    ultimoAnalisis = await api("/api/analizar", { raster: d.raster || "", gdb: d.gdb || "", limite: d.limite, capa_limite: d.capa_limite });
     pintarAnalisis(ultimoAnalisis);
     const fallos = Object.keys(ultimoAnalisis.errores).length;
     estado(est, fallos ? "Revise los errores señalados." : "Archivos leídos correctamente.", fallos ? "fallo" : "tenue");
@@ -210,12 +269,12 @@ form.elements.capa_limite.addEventListener("change", analizar);
 $("#btn-proponer").addEventListener("click", async (e) => {
   limpiarErrores(); ocupado(e.target, true); estado($("#estado"), "Calculando…");
   try {
-    const p = await api("/api/proponer", leerFormulario());
+    const p = await api(`${API_PRODUCTO[producto()]}/proponer`, leerFormulario());
     form.elements.nombre_producto.value = p.nombre;
     form.elements.titulo.value = p.titulo;
     form.elements.resumen.value = p.resumen;
     form.elements.declaracion_calidad.value ||= p.declaracion;
-    if (!form.elements.nombres_bandas.value) form.elements.nombres_bandas.value = p.nombres_bandas.join(", ");
+    if (p.nombres_bandas && producto() === "orto" && !form.elements.nombres_bandas.value) form.elements.nombres_bandas.value = p.nombres_bandas.join(", ");
     estado($("#estado"), `Textos propuestos${p.escala ? ` (escala aplicable ${p.escala})` : ""}. Puede editarlos antes de generar.`);
   } catch (err) { mostrarError(err, $("#estado")); } finally { ocupado(e.target, false); }
 });
@@ -245,7 +304,10 @@ $("#btn-informe").addEventListener("click", () => agregarInforme());
 $("#btn-perfil").addEventListener("click", async (e) => {
   ocupado(e.target, true);
   try {
-    const r = await api("/api/perfil", leerFormulario(), "PUT");
+    const datos = leerFormulario();
+    // Lo que depende del producto solo se guarda desde la ortoimagen, que es el producto con que abre la aplicación.
+    if (producto() !== "orto") for (const k of ["palabras_clave", "categorias", "proposito", "formato_nombre"]) delete datos[k];
+    const r = await api("/api/perfil", datos, "PUT");
     estado($("#estado"), `Perfil guardado en ${r.ruta}`);
   } catch (err) { estado($("#estado"), err.message, "fallo"); } finally { ocupado(e.target, false); }
 });
@@ -327,7 +389,7 @@ function pintarResultado(r) {
       <div class="acciones-linea"><button type="button" class="sec" id="btn-abrir">Abrir carpeta de salida</button></div>
     </div>${mini}</div>
     <div class="caja-editor"></div>`;
-  const raster = form.elements.raster.value.trim();
+  const raster = (producto() === "gdb" ? form.elements.gdb : form.elements.raster).value.trim();
   montarEditor($(".caja-editor", caja), r, raster);
   $("#btn-abrir").addEventListener("click", () => api("/api/abrir", { ruta: r.ruta_xml }).catch((e) => alert(e.message)));
   caja.classList.remove("oculto");
@@ -339,7 +401,7 @@ async function generar(forzar = false) {
   const datos = leerFormulario();
   datos.forzar_miniatura = forzar;
   try {
-    const r = await api("/api/generar", datos);
+    const r = await api(`${API_PRODUCTO[producto()]}/generar`, datos);
     pintarResultado(r);
     estado(est, r.reporte.valido ? "Metadato generado y válido." : "Metadato generado con errores de validación.", r.reporte.valido ? "tenue" : "fallo");
   } catch (e) {
@@ -373,7 +435,8 @@ $$(".pestanas button").forEach((b) => b.addEventListener("click", () => {
 // ------------------------------------------------------------------ explorador de archivos
 const dlg = $("#explorador");
 let exp = { tipo: "raster", destino: null };
-const TITULOS = { raster: "Seleccionar la ortoimagen (GeoTIFF)", limite: "Seleccionar el polígono límite", carpeta: "Seleccionar la carpeta de salida", xml: "Seleccionar un archivo XML" };
+const TITULOS = { raster: "Seleccionar la ortoimagen (GeoTIFF)", limite: "Seleccionar el polígono límite", carpeta: "Seleccionar la carpeta de salida", xml: "Seleccionar un archivo XML",
+  gdb: "Seleccionar la base de datos vectorial (.gdb o .gpkg)", insumo: "Seleccionar la ortoimagen, el MDT o la GDB" };
 const tamano = (b) => b == null ? "" : b > 1073741824 ? `${num(b / 1073741824, 1)} GB` : b > 1048576 ? `${num(b / 1048576, 1)} MB` : `${num(b / 1024, 0)} KB`;
 function elegir(ruta) {
   exp.destino.value = ruta;
@@ -415,6 +478,6 @@ $("#exp-subir").addEventListener("click", (e) => navegar(e.currentTarget.dataset
 $("#exp-ir").addEventListener("click", () => navegar($("#exp-ruta").value.trim()));
 $("#exp-ruta").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); navegar(e.target.value.trim()); } });
 $("#exp-elegir").addEventListener("click", () => elegir($("#exp-ruta").value));
-for (const nombre of ["raster", "limite"]) form.elements[nombre].addEventListener("change", analizar);
+for (const nombre of ["raster", "gdb", "limite"]) form.elements[nombre].addEventListener("change", analizar);
 
 iniciar().catch((e) => estado($("#estado"), `No se pudo iniciar la interfaz: ${e.message}`, "fallo"));

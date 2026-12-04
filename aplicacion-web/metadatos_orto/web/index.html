@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Metadatos ISO 19139 · Ortoimágenes</title>
+<title>Metadatos ISO 19139 · Ortoimagen, MDT y GDB</title>
 <link rel="stylesheet" href="estilos.css">
 </head>
 <body>
 <header class="cabecera">
   <div class="marca">
     <h1>Metadatos ISO 19139</h1>
-    <p>Ortoimágenes · ejecución local, sin ArcGIS</p>
+    <p>Ortoimagen, MDT y GDB vectorial · ejecución local, sin ArcGIS</p>
   </div>
   <nav class="pestanas" role="tablist">
     <button role="tab" aria-selected="true" data-vista="generar">Generar metadato</button>
@@ -22,15 +22,25 @@
 <main>
 <!-- ============================================================ GENERAR -->
 <section id="vista-generar" class="vista">
+<fieldset class="selector-producto" id="selector-producto">
+  <legend>Producto del que se genera el metadato</legend>
+  <label><input type="radio" name="producto" value="orto" checked> <strong>Ortoimagen</strong><small>GeoTIFF</small></label>
+  <label><input type="radio" name="producto" value="mdt"> <strong>Modelo digital de terreno</strong><small>MDT en GeoTIFF</small></label>
+  <label><input type="radio" name="producto" value="gdb"> <strong>Base de datos vectorial</strong><small>.gdb o GeoPackage</small></label>
+</fieldset>
 <form id="formulario" novalidate autocomplete="off">
 
   <details class="bloque" open>
     <summary><span class="paso">1</span> Archivos</summary>
     <div class="cuerpo">
-      <p class="ayuda">Los archivos se leen directamente del disco por su ruta; no se copian ni se suben. De la ortoimagen solo se lee la cabecera.</p>
-      <label class="campo">Ortoimagen (GeoTIFF) <span class="req">*</span>
+      <p class="ayuda">Los archivos se leen directamente del disco por su ruta; no se copian ni se suben. Del ráster solo se lee la cabecera.</p>
+      <label class="campo" data-solo="orto mdt"><span id="rotulo-raster">Ortoimagen (GeoTIFF)</span> <span class="req">*</span>
         <span class="ruta"><input name="raster" type="text" placeholder="D:\proyecto\orto.tif" spellcheck="false">
           <button type="button" class="sec" data-examinar="raster" data-para="raster">Examinar…</button></span>
+      </label>
+      <label class="campo" data-solo="gdb">Base de datos vectorial (.gdb o .gpkg) <span class="req">*</span>
+        <span class="ruta"><input name="gdb" type="text" placeholder="D:\proyecto\Carto2000_15759006_20250225.gdb" spellcheck="false">
+          <button type="button" class="sec" data-examinar="gdb" data-para="gdb">Examinar…</button></span>
       </label>
       <label class="campo">Polígono límite del proyecto <span class="req">*</span>
         <span class="ruta"><input name="limite" type="text" placeholder="D:\proyecto\limite.shp (shp, gpkg, geojson, kml o .gdb)" spellcheck="false">
@@ -60,10 +70,27 @@
         <label class="campo">Centro poblado<select name="centro_poblado"><option value="">(todo el municipio)</option></select></label>
       </div>
       <div class="rejilla r4">
-        <label class="campo">Fecha del vuelo <span class="req">*</span><input name="fecha_vuelo" type="date"></label>
+        <label class="campo"><span id="rotulo-fecha">Fecha del vuelo</span> <span class="req">*</span><input name="fecha_vuelo" type="date"></label>
         <label class="campo">Fin del vuelo <small>si duró varios días</small><input name="fecha_vuelo_fin" type="date"></label>
-        <label class="campo">Sensor <span class="req">*</span><input name="sensor" type="text" placeholder="p. ej. UltraCam Eagle M3"></label>
-        <label class="campo">Nubes (%)<input name="nubes" type="number" min="0" max="100" step="0.1"></label>
+        <label class="campo">Sensor <span class="req">*</span><input name="sensor" type="text" list="lista-sensores" placeholder="p. ej. UltraCam Eagle M3"><datalist id="lista-sensores"></datalist></label>
+        <label class="campo" data-solo="orto">Nubes (%)<input name="nubes" type="number" min="0" max="100" step="0.1"></label>
+      </div>
+      <div class="casillas columnas" data-solo="mdt">
+        <label class="casilla"><input name="puntos_lidar" type="checkbox"> Generado a partir de puntos LIDAR (sin marcar: a partir de imágenes)</label>
+        <label class="casilla"><input name="estadisticas" type="checkbox" checked> Calcular la elevación mínima y máxima si el TIFF no trae estadísticas</label>
+      </div>
+      <div data-solo="gdb">
+        <div class="rejilla r4">
+          <label class="campo">Imágenes fuente<select name="tipo_imagen"></select></label>
+          <label class="campo ancho2">Modo de captura<select name="modo_captura"></select></label>
+          <label class="campo">Año de restitución o digitalización<input name="anio_captura" type="number" min="1900" max="2100" step="1"></label>
+        </div>
+        <div class="rejilla r3">
+          <label class="campo">Compilación toponímica <small>fuentes y años</small><input name="compilacion_toponimica" type="text" placeholder="p. ej. IGAC, 2019 y 2024"></label>
+          <label class="campo">Curva índice (m) <small>vacío = según la escala</small><input name="curva_indice" type="number" min="0" step="any"></label>
+          <label class="campo">Curva intermedia (m)<input name="curva_intermedia" type="number" min="0" step="any"></label>
+        </div>
+        <label class="casilla"><input name="toponimos" type="checkbox" checked> Tomar los nombres geográficos de la base como palabras clave de lugar</label>
       </div>
       <div class="acciones-linea">
         <button type="button" class="sec" id="btn-proponer">Proponer nombre, título y textos</button>
@@ -71,7 +98,7 @@
       </div>
       <div class="rejilla r2">
         <label class="campo">Nombre del producto<input name="nombre_producto" type="text" placeholder="Orto{GSD}_{DIVIPOLA}_{AAAAMMDD}"></label>
-        <label class="campo">Escala aplicable (denominador)<input name="escala" type="number" min="1" step="1" placeholder="según el GSD"></label>
+        <label class="campo">Escala aplicable (denominador)<input name="escala" type="number" min="1" step="1" list="lista-escalas" placeholder="según el GSD"><datalist id="lista-escalas"></datalist></label>
       </div>
       <label class="campo">Título<input name="titulo" type="text" placeholder="Ortoimagen. Departamento de … GSD … cm. Año …"></label>
       <label class="campo">Resumen<textarea name="resumen" rows="4" placeholder="Se redacta con ubicación, área, GSD, escala, sensor y fecha del vuelo."></textarea></label>
@@ -82,10 +109,11 @@
       <div class="rejilla r2">
         <label class="campo">Palabras clave de tema <small>separadas por coma</small>
           <input name="palabras_clave" data-lista type="text" value="Ortoimagen, Ortofotomosaico, Ortofoto, Mosaico"></label>
-        <label class="campo">Nombres de las bandas <small>separados por coma; vacío = detectados</small>
+        <label class="campo" data-solo="orto">Nombres de las bandas <small>separados por coma; vacío = detectados</small>
           <input name="nombres_bandas" data-lista type="text" placeholder="Rojo, Verde, Azul"></label>
       </div>
       <fieldset class="campo"><legend>Categorías temáticas ISO <span class="req">*</span></legend>
+        <p class="ayuda" data-solo="gdb">En la base vectorial, si no marca ninguna categoría ni escribe palabras clave, se asignan según el modo de captura.</p>
         <div id="categorias" class="casillas"></div>
       </fieldset>
       <div class="rejilla r3">
@@ -126,13 +154,15 @@
         <label class="campo">Clasificación de seguridad<select name="clasificacion_seguridad"></select></label>
       </div>
       <label class="campo">Otras restricciones <small>opcional</small><textarea name="otras_restricciones" rows="2"></textarea></label>
-      <label class="casilla"><input name="limitacion_escala" type="checkbox" checked> Incluir la limitación de uso por escala («Producto generado para escalas iguales o menores a …»)</label>
+      <label class="campo" data-solo="gdb">Limitación de uso<textarea name="limitacion_uso" rows="2"></textarea></label>
+      <label class="casilla" data-solo="orto mdt"><input name="limitacion_escala" type="checkbox" checked> Incluir la limitación de uso por escala («Producto generado para escalas iguales o menores a …»)</label>
     </div>
   </details>
 
   <details class="bloque">
     <summary><span class="paso">5</span> Procesamiento</summary>
     <div class="cuerpo">
+      <div data-solo="orto mdt">
       <div class="rejilla r3">
         <label class="campo">Método de remuestreo<select name="remuestreo"></select></label>
         <label class="campo">Ciclos de compresión con pérdida <small>vacío = según el TIFF</small>
@@ -149,6 +179,7 @@
         <label class="casilla"><input name="puntos_control" type="checkbox"> Hay puntos de control / chequeo disponibles</label>
       </div>
       <label class="campo">Descripción de los puntos de control<input name="descripcion_puntos_control" type="text" placeholder="p. ej. 12 puntos GNSS posprocesados, RMSE 0,08 m"></label>
+      </div>
       <label class="campo">Software / entorno de procesamiento <small>opcional</small><input name="software" type="text" placeholder="p. ej. Agisoft Metashape 2.1; Windows 11"></label>
     </div>
   </details>
@@ -186,7 +217,7 @@
       <label class="casilla"><input name="miniatura" type="checkbox"> Generar miniatura PNG junto al XML</label>
       <p class="ayuda" id="aviso-miniatura"></p>
       <label class="casilla"><input name="pdf" type="checkbox"> Generar también el metadato en PDF</label>
-      <p class="ayuda">El PDF usa el mismo diseño de los metadatos PDF de GDB y MDT e incluye la miniatura si se genera.</p>
+      <p class="ayuda">El PDF usa el diseño de los metadatos PDF de ortoimagen, MDT y GDB e incluye la miniatura si se genera.</p>
     </div>
   </details>
 
@@ -210,11 +241,11 @@
         <span class="ruta"><input id="ruta-xml" type="text" placeholder="D:\metadatos\registro.xml" spellcheck="false">
           <button type="button" class="sec" data-examinar="xml" data-para="#ruta-xml">Examinar…</button></span>
       </label>
-      <label class="campo">Ortoimagen del metadato <small>opcional, solo para el PDF</small>
-        <span class="ruta"><input id="raster-xml" type="text" placeholder="D:\proyecto\ortoimagen.tif" spellcheck="false">
-          <button type="button" class="sec" data-examinar="raster" data-para="#raster-xml">Examinar…</button></span>
+      <label class="campo">Ortoimagen, MDT o GDB del metadato <small>opcional, solo para el PDF</small>
+        <span class="ruta"><input id="raster-xml" type="text" placeholder="D:\proyecto\ortoimagen.tif  o  D:\proyecto\Carto2000_….gdb" spellcheck="false">
+          <button type="button" class="sec" data-examinar="insumo" data-para="#raster-xml">Examinar…</button></span>
       </label>
-      <p class="ayuda">Con la ortoimagen, el PDF incluye las propiedades del ráster (bandas, compresión, pirámides) y su extensión en el sistema de coordenadas.</p>
+      <p class="ayuda">Con el insumo, el PDF incluye las propiedades del ráster (bandas, compresión, pirámides) o de la base vectorial y su extensión en el sistema de coordenadas. El diseño del PDF (ráster o vectorial) se elige según el metadato.</p>
       <div class="acciones-linea"><button type="button" id="btn-validar">Abrir y validar</button><span id="estado-validar" class="tenue"></span></div>
     </div>
   </div>

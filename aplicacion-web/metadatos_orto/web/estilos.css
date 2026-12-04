@@ -122,3 +122,10 @@ a.boton.sec { background: transparent; color: var(--acento); font-weight: 500; }
 textarea.xml { width: 100%; min-height: 420px; font: 12.5px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre; overflow: auto; tab-size: 2; }
 .editor .acciones-linea { margin-top: 8px; flex-wrap: wrap; }
 .editor .reporte-editor:empty { display: none; }
+.selector-producto { display: flex; flex-wrap: wrap; gap: 10px; border: 0; padding: 0; margin: 0 0 14px; }
+.selector-producto legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.selector-producto label { flex: 1 1 200px; display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border: 1px solid var(--borde); border-radius: 8px; cursor: pointer; position: relative; }
+.selector-producto label:has(input:checked) { border-color: var(--acento); box-shadow: inset 0 0 0 1px var(--acento); }
+.selector-producto input { position: absolute; opacity: 0; }
+.selector-producto label:has(input:focus-visible) { outline: 2px solid var(--acento); outline-offset: 2px; }
+.selector-producto small { opacity: .75; }
