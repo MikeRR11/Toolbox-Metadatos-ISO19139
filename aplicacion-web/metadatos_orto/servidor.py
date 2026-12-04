@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import os
-import string
+import subprocess
+import sys
+import threading
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -11,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, divipola, perfil
+from . import __version__, dialogo, divipola, igac, perfil
 from .generador import ErrorEntrada, generar, proponer
 from .limite import ErrorLimite, leer_limite, listar_capas
 from .miniatura import MiniaturaRequiereConfirmacion, puede_tardar
@@ -22,15 +24,6 @@ from .validador import validar_xml
 
 WEB = Path(__file__).resolve().parent / "web"
 ANFITRIONES = {"127.0.0.1", "localhost", "[::1]", "testserver"}
-EXTENSIONES = {
-    "raster": {".tif", ".tiff"},
-    "limite": {".shp", ".gpkg", ".geojson", ".json", ".kml", ".gml", ".fgb"},
-    "xml": {".xml"},
-    "gdb": {".gpkg"},
-    "insumo": {".tif", ".tiff", ".gpkg"},
-    "carpeta": set(),
-}
-
 app = FastAPI(title="Metadatos ISO 19139 de ortoimágenes", version=__version__, docs_url=None, redoc_url=None)
 
 
@@ -91,12 +84,12 @@ def api_opciones():
         "orto": {"palabras_clave": base["palabras_clave"].get_default(call_default_factory=True),
                  "categorias": base["categorias"].get_default(call_default_factory=True), "proposito": "",
                  "formato": "GeoTIFF"},
-        "mdt": {"palabras_clave": list(prod_mdt.PALABRAS_CLAVE), "categorias": ["elevation"],
+        "mdt": {"palabras_clave": list(prod_mdt.PALABRAS_CLAVE), "categorias": prod_mdt.categorias_por_defecto(),
                 "proposito": prod_mdt.PROPOSITO, "formato": "GeoTIFF"},
         "gdb": {"palabras_clave": [], "categorias": [], "formato": "", **prod_gdb.opciones()},
     }
     return {**opciones(), "version": __version__, "departamentos": divipola.departamentos(),
-            "carpeta_inicial": str(Path.home()), "sensores": sensores(), "productos": productos}
+            "sensores": sensores(), "productos": productos}
 
 
 @app.get("/api/divipola/municipios")
@@ -107,6 +100,22 @@ def api_municipios(depto: str):
 @app.get("/api/divipola/centros")
 def api_centros(mpio: str):
     return divipola.centros_poblados(mpio)
+
+
+# ------------------------------------------------------------------ división político-administrativa (IGAC)
+@app.get("/api/igac")
+def api_igac():
+    return igac.estado()
+
+
+@app.post("/api/igac/actualizar")
+def api_igac_actualizar():
+    return _traducir_errores(igac.descargar)
+
+
+@app.get("/api/ubicar")
+def api_ubicar(lon: float, lat: float):
+    return _traducir_errores(lambda: igac.ubicar(lon, lat))
 
 
 # ------------------------------------------------------------------ perfil
@@ -121,47 +130,30 @@ def api_guardar_perfil(datos: dict):
 
 
 # ------------------------------------------------------------------ rutas locales
-def _unidades() -> list[str]:
-    if os.name != "nt":
-        return ["/"]
-    return [f"{letra}:\\" for letra in string.ascii_uppercase if os.path.exists(f"{letra}:\\")]
+_DIALOGO = threading.Lock()
 
 
-@app.get("/api/explorar")
-def api_explorar(ruta: str = "", tipo: str = "raster"):
-    """Lista carpetas y archivos del equipo para elegir rutas desde el navegador."""
-    if tipo not in EXTENSIONES:
+class PeticionDialogo(BaseModel):
+    tipo: str
+    inicial: str = ""
+
+
+@app.post("/api/dialogo")
+def api_dialogo(p: PeticionDialogo):
+    """Abre el selector de archivos o carpetas de Windows y devuelve la ruta elegida ("" si se cancela)."""
+    if p.tipo not in dialogo.TIPOS:
         raise ErrorApi("Tipo de selección desconocido.")
-    if not ruta:
-        return {"ruta": "", "padre": None, "carpetas": [{"nombre": u, "ruta": u} for u in _unidades()],
-                "archivos": [], "accesos": [{"nombre": "Carpeta de usuario", "ruta": str(Path.home())}]}
-    carpeta = Path(ruta)
-    if carpeta.is_file():
-        carpeta = carpeta.parent
-    if not carpeta.is_dir():
-        raise ErrorApi(f"La carpeta no existe: {ruta}", 404)
-    carpetas, archivos = [], []
+    if not _DIALOGO.acquire(blocking=False):
+        raise ErrorApi("Ya hay un selector abierto: revise la barra de tareas.", 409)
     try:
-        with os.scandir(carpeta) as entradas:
-            for e in entradas:
-                if e.name.startswith((".", "$")):
-                    continue
-                try:
-                    if e.is_dir():
-                        if tipo in ("limite", "gdb", "insumo") and e.name.lower().endswith(".gdb"):
-                            archivos.append({"nombre": e.name, "ruta": e.path, "tamano": None})
-                        else:
-                            carpetas.append({"nombre": e.name, "ruta": e.path})
-                    elif Path(e.name).suffix.lower() in EXTENSIONES[tipo]:
-                        archivos.append({"nombre": e.name, "ruta": e.path, "tamano": e.stat().st_size})
-                except OSError:
-                    continue
-    except PermissionError as e:
-        raise ErrorApi("Sin permiso para leer esa carpeta.", 403) from e
-    orden = lambda x: x["nombre"].lower()  # noqa: E731
-    padre = str(carpeta.parent) if carpeta.parent != carpeta else ""
-    return {"ruta": str(carpeta), "padre": padre, "carpetas": sorted(carpetas, key=orden),
-            "archivos": sorted(archivos, key=orden), "accesos": []}
+        r = subprocess.run([sys.executable, "-m", "metadatos_orto.dialogo", p.tipo, p.inicial], capture_output=True,
+                           encoding="utf-8", cwd=Path(__file__).resolve().parent.parent,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    finally:
+        _DIALOGO.release()
+    if r.returncode:
+        raise ErrorApi("No se pudo abrir el selector de Windows. Pegue la ruta en el campo.", 500)
+    return {"ruta": r.stdout.strip()}
 
 
 class PeticionRuta(BaseModel):
@@ -335,6 +327,41 @@ def api_xml_guardar(p: PeticionGuardar):
     except OSError as e:
         raise ErrorApi(f"No se pudo guardar el archivo ({e}).") from e
     return {"ruta_xml": str(archivo), "reporte": validar_xml(contenido).como_dict()}
+
+
+class PeticionDocumento(BaseModel):
+    contenido: str
+
+
+@app.post("/api/xml/documento")
+def api_xml_documento(p: PeticionDocumento):
+    """El metadato con las secciones y rótulos del PDF, para editarlo campo a campo."""
+    from .documento import ErrorDocumento, documento
+    try:
+        return documento(p.contenido.encode("utf-8"))
+    except ErrorDocumento as e:
+        raise ErrorApi(str(e)) from e
+
+
+class Cambio(BaseModel):
+    ruta: str
+    valor: str
+
+
+class PeticionAplicar(BaseModel):
+    contenido: str
+    cambios: list[Cambio]
+
+
+@app.post("/api/xml/aplicar")
+def api_xml_aplicar(p: PeticionAplicar):
+    """Escribe en el XML los valores editados en la vista de documento (no guarda el archivo)."""
+    from .documento import ErrorDocumento, aplicar
+    try:
+        xml = aplicar(p.contenido.encode("utf-8"), [c.model_dump() for c in p.cambios])
+    except ErrorDocumento as e:
+        raise ErrorApi(str(e)) from e
+    return {"xml": xml.decode("utf-8")}
 
 
 class PeticionPdf(BaseModel):

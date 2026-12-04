@@ -19,6 +19,7 @@ ROLES = {
     "principalInvestigator": "Investigador principal (principalInvestigator)",
     "user": "Usuario (user)",
 }
+CATEGORIAS_ICDE = ["imageryBaseMapsEarthCover", "environment", "geoscientificInformation", "intelligenceMilitary", "location", "planningCadastre", "transportation"]
 CATEGORIAS = {
     "imageryBaseMapsEarthCover": "Imágenes, mapas base y cobertura terrestre",
     "location": "Localización",
@@ -214,7 +215,8 @@ class Solicitud(BaseModel):
     proposito: str = ""
     credito: str = ""
     palabras_clave: list[str] = Field(default_factory=lambda: ["Ortoimagen", "Ortofotomosaico", "Ortofoto", "Mosaico"])
-    categorias: list[str] = Field(default_factory=lambda: ["imageryBaseMapsEarthCover"])
+    # las de los registros de ortoimagen del catálogo ICDE
+    categorias: list[str] = Field(default_factory=lambda: list(CATEGORIAS_ICDE))
     estado: str = "completed"
     frecuencia_mantenimiento: str = "asNeeded"
     nombres_bandas: list[str] = Field(default_factory=list)

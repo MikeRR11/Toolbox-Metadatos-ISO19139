@@ -90,7 +90,7 @@ def test_corrige_los_defectos_del_toolbox(datos):
     assert "25 de febrero de 2025" in resumen and "0,09 hectáreas" in resumen and "1:1.000" in resumen
     # nada del IGAC ni aprobaciones no declaradas, ni la dirección fija del distribuidor
     texto = r.xml.decode("utf-8")
-    for fijo in ("APROBADO", "471-2020", "Carrera 30 # 48", "Creative Commons", "intelligenceMilitary"):
+    for fijo in ("APROBADO", "471-2020", "Carrera 30 # 48", "Creative Commons"):
         assert fijo not in texto
     assert _x(r.xml, "string(//gmd:spatialRepresentationType/*/@codeListValue)") == "grid"
     assert _x(r.xml, "string(//gmd:dateStamp/gco:Date)") == date.today().isoformat()
@@ -140,11 +140,17 @@ def test_errores_de_entrada(datos, tmp_path):
     with pytest.raises(ValueError, match="No existe el archivo ráster"):
         proponer(Solicitud(**{**datos, "raster": str(tmp_path / "no.tif")}))
     with pytest.raises(ErrorEntrada, match="carpeta de salida"):
-        generar(Solicitud(**{**datos, "carpeta_salida": str(tmp_path / "no")}))
+        generar(Solicitud(**{**datos, "carpeta_salida": "relativa"}))
     with pytest.raises(ValueError):
         Solicitud(**{**datos, "categorias": ["inventada"]})
     with pytest.raises(ValueError):
         Solicitud(**{**datos, "sensor": "  "})
+
+
+def test_crea_la_carpeta_de_salida(datos, tmp_path):
+    carpeta = tmp_path / "nueva" / "metadatos"
+    generar(Solicitud(**{**datos, "carpeta_salida": str(carpeta)}))
+    assert list(carpeta.glob("*.xml"))
 
 
 def test_miniatura_pide_confirmacion_sin_vistas_reducidas(datos, tmp_path, monkeypatch):

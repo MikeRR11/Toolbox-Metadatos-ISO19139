@@ -180,3 +180,17 @@ def test_completo_con_miniatura_y_pdf(datos_gdb):
                      "Río Chicamocha", "Responsible party - Owner", "Topological consistency", "Surface"):
         assert esperado in texto, esperado
     assert "Spatial Data Properties" not in texto and "Spatial Data Content" not in texto
+
+
+def test_vista_de_documento_de_gdb(datos_gdb):
+    """La vista editable sigue el PDF vectorial: «Data Quality» en lugar de las secciones de ráster."""
+    from metadatos_orto.documento import aplicar, documento
+    from metadatos_orto.validador import validar_xml
+    r = gdb.generar(gdb.Solicitud(**datos_gdb))
+    d = documento(r.xml)
+    titulos = [s["titulo"] for s in d["secciones"]]
+    assert d["vectorial"] and "Data Quality" in titulos and "Spatial Data Content" not in titulos
+    campos = {e["rotulo"]: e for s in d["secciones"] for e in s["elementos"] if e["tipo"] == "campo"}
+    nuevo = aplicar(r.xml, [{"ruta": campos["Dataset's scale"]["ruta"], "valor": "2000"},
+                            {"ruta": campos["Title"]["ruta"], "valor": "Cartografía corregida"}])
+    assert b"Cartograf\xc3\xada corregida" in nuevo and validar_xml(nuevo).valido

@@ -65,11 +65,15 @@ def test_perfil_no_guarda_datos_del_producto(cliente, datos):
     assert not {"raster", "limite", "fecha_vuelo", "departamento"} & guardado.keys()
 
 
-def test_explorador_y_proteccion_local(cliente, datos):
-    carpeta = str(Path(datos["raster"]).parent)
-    e = cliente.get("/api/explorar", params={"ruta": carpeta, "tipo": "raster"}).json()
-    assert [a["nombre"] for a in e["archivos"]] == ["orto.tif"] and any(c["nombre"] == "salida" for c in e["carpetas"])
-    assert cliente.get("/api/explorar", params={"ruta": "", "tipo": "carpeta"}).json()["carpetas"]
+def test_selector_y_proteccion_local(cliente, datos, tmp_path):
+    from metadatos_orto import dialogo
+    gdb = tmp_path / "base.gdb"
+    gdb.mkdir()
+    assert dialogo.normalizar(str(gdb / "a00000001.gdbtable")) == str(gdb)
+    assert dialogo.carpeta_inicial(str(gdb)) == str(tmp_path)
+    assert dialogo.carpeta_inicial(datos["raster"]) == str(Path(datos["raster"]).parent)
+    assert cliente.post("/api/dialogo", json={"tipo": "otro"}).status_code == 422
+    assert cliente.post("/api/dialogo", json={"tipo": "raster"}, headers={"origin": "https://sitio-externo.example"}).status_code == 403
     assert cliente.get("/api/opciones", headers={"host": "sitio-externo.example"}).status_code == 403
     assert cliente.post("/api/analizar", json={}, headers={"origin": "https://sitio-externo.example"}).status_code == 403
 
@@ -101,3 +105,26 @@ def test_flujo_modificar_y_solo_pdf(cliente, datos):
 
     assert cliente.post("/api/xml/pdf", json={"ruta": datos["raster"]}).status_code == 404
     assert cliente.post("/api/xml/guardar", json={"ruta": datos["raster"], "contenido": editado}).status_code == 404
+
+
+def test_vista_de_documento_y_aplicar_cambios(cliente, datos):
+    """La vista tipo PDF lista los campos con su ruta; aplicar cambia solo esos nodos."""
+    r = cliente.post("/api/generar", json=datos).json()
+    d = cliente.post("/api/xml/documento", json={"contenido": r["xml"]}).json()
+    titulos = [s["titulo"] for s in d["secciones"]]
+    assert {"Citation", "Resource Details", "Spatial Data Content", "Metadata Details"} <= set(titulos)
+    campos = {e["rotulo"]: e for s in d["secciones"] for e in s["elementos"] if e["tipo"] == "campo"}
+    assert campos["Status"]["control"] == "opciones" and campos["Creation date"]["control"] == "fecha"
+    assert campos["Check points are available"]["control"] == "booleano"
+
+    cambios = [{"ruta": campos["Title"]["ruta"], "valor": "Título corregido"},
+               {"ruta": campos["Status"]["ruta"], "valor": "onGoing"}]
+    nuevo = cliente.post("/api/xml/aplicar", json={"contenido": r["xml"], "cambios": cambios}).json()["xml"]
+    assert "Título corregido" in nuevo and 'codeListValue="onGoing" codeSpace="ISOTC211/19115">onGoing<' in nuevo
+    assert len(nuevo.splitlines()) == len(r["xml"].splitlines())  # el resto del archivo no cambia
+    assert cliente.post("/api/validar", json={"contenido": nuevo}).json()["valido"]
+
+    mal = cliente.post("/api/xml/aplicar", json={"contenido": r["xml"], "cambios": [{"ruta": "{x}no/existe", "valor": "1"}]})
+    assert mal.status_code == 422
+    assert cliente.post("/api/xml/documento", json={"contenido": "<a>"}).status_code == 422
+    assert cliente.post("/api/xml/documento", json={"contenido": "<a/>"}).status_code == 422

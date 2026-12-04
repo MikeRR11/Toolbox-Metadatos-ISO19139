@@ -26,7 +26,7 @@ from ..constructor import (GMD, NORMA, NORMA_VERSION, NSMAP, _bool, _codigo, _el
                            _num, _parte_responsable, _q, _texto, _valor, serializar)
 from ..divipola import Ubicacion, resolver
 from .. import sistema
-from ..generador import (ErrorEntrada, Resultado, _nombre_archivo, _version_epsg, ajustar_a_proyecto, nombre_de_archivo,
+from ..generador import (ErrorEntrada, Resultado, _nombre_archivo, _version_epsg, ajustar_a_proyecto, nombre_de_archivo, preparar_carpeta,
                          proposito_efectivo)
 from ..limite import InfoLimite, leer_limite
 from ..modelos import Contacto, InformeCalidad, PasoProceso
@@ -224,7 +224,8 @@ def opciones() -> dict:
     """Catálogos propios del formulario de GDB."""
     return {"modos_captura": MODOS_CAPTURA, "tipos_imagen": {"satelital": "Imágenes satelitales", "aerea": "Fotografías aéreas"},
             "escalas": ESCALAS, "curvas_por_escala": {str(k): {"indice": v[0], "intermedia": v[1]} for k, v in CURVAS_POR_ESCALA.items()},
-            "proposito": PROPOSITO, "limitacion_uso": LIMITACION}
+            "proposito": PROPOSITO, "limitacion_uso": LIMITACION,
+            "categorias_con_curvas": CATEGORIAS_CON_CURVAS, "categorias_sin_curvas": CATEGORIAS_SIN_CURVAS}
 
 
 # ------------------------------------------------------------------ lectura de la geodatabase
@@ -879,9 +880,7 @@ def generar_miniatura(gdb: InfoGdb, destino: str | Path, caja: tuple[float, floa
 def generar(s: Solicitud) -> Resultado:
     if s.organizacion.vacio():
         raise ErrorEntrada("Indique al menos el nombre de la organización responsable.")
-    carpeta = Path(s.carpeta_salida)
-    if not carpeta.is_dir():
-        raise ErrorEntrada(f"La carpeta de salida no existe: {carpeta}")
+    carpeta = preparar_carpeta(s.carpeta_salida)
 
     p = proponer(s)
     s = s.model_copy(update={"proposito": p.proposito})

@@ -44,12 +44,20 @@ Opciones: `--puerto 9000` para cambiar el puerto, `--sin-navegador` para no abri
 
 ## Uso
 
+El formulario es un asistente de 8 pasos. La columna izquierda muestra cada paso con su estado (completo,
+datos obligatorios por completar u opcional) y una barra de progreso; puede saltar a cualquier paso sin perder
+lo escrito, o avanzar con **Anterior** y **Siguiente**. El paso 8, **Revisar y generar**, resume los datos
+principales, lista lo obligatorio que falta con un enlace al paso correspondiente y genera el metadato. Si el
+servidor rechaza algún campo, el asistente abre el paso que lo contiene y lo marca en rojo.
+
 1. **Archivos.** Indique la ortoimagen (GeoTIFF), el polígono límite del proyecto (shp, gpkg, geojson, kml o
-   una capa de una `.gdb`) y la carpeta de salida. Puede pegar la ruta o usar **Examinar…**, que recorre las
-   carpetas del equipo (el selector de archivos del navegador no entrega rutas completas, por eso la
-   aplicación trae el suyo). **Analizar archivos** muestra lo calculado: GSD, dimensiones, bandas, sistema de
+   una capa de una `.gdb`) y la carpeta de salida. Puede pegar la ruta o usar **Examinar…**, que abre el selector del Explorador
+   de Windows (para elegir una `.gdb` como límite, entre en ella y abra cualquier archivo). **Analizar archivos** muestra lo calculado: GSD, dimensiones, bandas, sistema de
    referencia, esquinas, compresión, vistas reducidas, área en hectáreas y rectángulo en WGS 84.
-2. **Producto.** Departamento, municipio y centro poblado (DIVIPOLA), fecha del vuelo, sensor y porcentaje de
+2. **Producto.** La ubicación se puede tomar del polígono límite (**Ubicar desde el límite**) con la copia local de la
+   división político-administrativa del [WFS del IGAC](https://mapas2.igac.gov.co/server4/services/limites/divisionpoliticoadministrativa/MapServer/WFSServer?request=GetCapabilities&service=WFS);
+   la copia se descarga al arrancar si falta o tiene más de 30 días (única conexión que hace la aplicación; no envía
+   datos). Las categorías temáticas vienen marcadas como en los registros ICDE de cada producto. Departamento, municipio y centro poblado (DIVIPOLA), fecha del vuelo, sensor y porcentaje de
    nubes. **Proponer nombre, título y textos** redacta el nombre `Orto{GSD}_{DIVIPOLA}_{AAAAMMDD}`, el título,
    el resumen y la declaración de linaje; puede editarlos. Si los deja vacíos se redactan al generar.
 3. **Organización.** Datos de contacto de la empresa; opcionalmente la entidad contratante o propietaria y un
@@ -65,6 +73,10 @@ Opciones: `--puerto 9000` para cambiar el puerto, `--sin-navegador` para no abri
 
 **Generar y validar metadato** escribe `Orto{GSD}_Metadato_{DIVIPOLA}_{fecha}.xml` en la carpeta de salida y
 muestra el resultado de la validación, las advertencias y el XML.
+
+La carpeta de salida se crea si no existe (escriba la ruta completa). Lo escrito en el formulario se conserva
+en el navegador aunque recargue la página; **Limpiar formulario** lo borra. El insumo, las fechas, el sensor y los
+textos se guardan por producto: al cambiar entre ortoimagen, MDT y GDB no se arrastran de uno a otro.
 
 **Guardar perfil de la organización** guarda todo lo que no cambia de un producto a otro (contactos,
 licencia, propósito, palabras clave, categorías, procesamiento, sensor) en
@@ -133,9 +145,14 @@ Si ya tenía instalada la aplicación, vuelva a ejecutar `.\iniciar.bat` para in
 ### Flujo completo: generar, modificar y volver a sacar el PDF
 
 1. **Generar** el metadato (con o sin PDF) desde el formulario.
-2. **Modificar**: el XML generado queda en un editor dentro del resultado. Puede corregirlo ahí mismo,
-   pulsar **Validar** para comprobarlo sin guardar y **Guardar cambios** para sobrescribir el archivo (no se
-   guarda un XML mal formado). También puede cambiar el formulario y generar de nuevo.
+2. **Modificar**: el metadato generado se abre en la vista **Documento (como el PDF)**: las mismas secciones,
+   rótulos y orden del PDF, en una hoja A4, con cada valor editable en su sitio (textos, fechas, listas de
+   códigos como estado o rol, Sí/No). Los valores cambiados se resaltan y un contador indica cuántos faltan por
+   guardar; «Ir a» salta a una sección. Lo que el PDF calcula del ráster o del sistema de referencia aparece como
+   «solo lectura», y lo que el XML no trae, como «no está en el XML». Para agregar o quitar elementos está la
+   vista **XML** (el texto completo); las dos vistas muestran el mismo metadato. **Validar** lo comprueba sin
+   guardar, **Guardar cambios** sobrescribe el archivo (solo si está bien formado) y **Descartar cambios** vuelve
+   a lo guardado. Editar en el documento solo cambia el texto de los nodos tocados: el resto del XML queda igual.
 3. **Generar solo el PDF** a partir del XML tal como está guardado, sin regenerar el metadato.
 
 Lo mismo sirve para un metadato hecho otro día o editado en otro programa: la pestaña **Abrir un XML** lo

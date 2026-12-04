@@ -21,7 +21,7 @@ from ..constructor import NSMAP, Contexto, construir, serializar
 from ..divipola import Ubicacion, resolver
 from .. import sistema
 from ..generador import (ErrorEntrada, Propuesta, Resultado, _nombre_archivo, _version_epsg, ajustar_a_proyecto,
-                         nombre_de_archivo, proposito_efectivo)
+                         nombre_de_archivo, preparar_carpeta, proposito_efectivo)
 from ..limite import leer_limite, solapa_con_raster
 from ..miniatura import MiniaturaRequiereConfirmacion, generar_miniatura
 from ..raster import InfoRaster, leer_raster
@@ -39,6 +39,11 @@ PROPOSITO = (
 PALABRAS_CLAVE = ["Modelo Digital de Terreno", "MDT", "Topografía", "Cartografía Básica"]
 
 
+def categorias_por_defecto() -> list[str]:
+    """Las de los registros de MDT del catálogo ICDE."""
+    return Solicitud.model_fields["categorias"].get_default(call_default_factory=True)
+
+
 class Solicitud(modelos.Solicitud):
     """Entradas del formulario de MDT: las de la ortoimagen más lo propio del modelo de elevación."""
 
@@ -46,7 +51,7 @@ class Solicitud(modelos.Solicitud):
     estadisticas: bool = True  # calcular elevación mínima y máxima si el ráster no las trae
     proposito: str = PROPOSITO
     palabras_clave: list[str] = Field(default_factory=lambda: list(PALABRAS_CLAVE))
-    categorias: list[str] = Field(default_factory=lambda: ["elevation"])
+    categorias: list[str] = Field(default_factory=lambda: ["elevation", "boundaries", "environment", "geoscientificInformation", "imageryBaseMapsEarthCover", "location", "planningCadastre"])
     triangulacion: bool = False
 
 
@@ -230,9 +235,7 @@ def _adaptar(raiz, s: Solicitud) -> None:
 def generar(s: Solicitud) -> Resultado:
     if s.organizacion.vacio():
         raise ErrorEntrada("Indique al menos el nombre de la organización responsable.")
-    carpeta = Path(s.carpeta_salida)
-    if not carpeta.is_dir():
-        raise ErrorEntrada(f"La carpeta de salida no existe: {carpeta}")
+    carpeta = preparar_carpeta(s.carpeta_salida)
 
     p = proponer(s)
     s = s.model_copy(update={"proposito": p.proposito})

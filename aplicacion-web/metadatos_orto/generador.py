@@ -129,12 +129,22 @@ def _nombre_archivo(nombre: str) -> str:
     return f"{partes[0]}_Metadato_{partes[1]}" if len(partes) == 2 else f"{nombre}_Metadato"
 
 
+def preparar_carpeta(ruta: str) -> Path:
+    """Devuelve la carpeta de salida y la crea si no existe. Exige una ruta completa."""
+    carpeta = Path(ruta.strip())
+    if not carpeta.is_absolute():
+        raise ErrorEntrada(f"Escriba la ruta completa de la carpeta de salida: {ruta}")
+    try:
+        carpeta.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise ErrorEntrada(f"No se pudo crear la carpeta de salida: {carpeta}") from e
+    return carpeta
+
+
 def generar(s: Solicitud) -> Resultado:
     if s.organizacion.vacio():
         raise ErrorEntrada("Indique al menos el nombre de la organización responsable.")
-    carpeta = Path(s.carpeta_salida)
-    if not carpeta.is_dir():
-        raise ErrorEntrada(f"La carpeta de salida no existe: {carpeta}")
+    carpeta = preparar_carpeta(s.carpeta_salida)
 
     p = proponer(s)
     s = s.model_copy(update={"proposito": p.proposito})

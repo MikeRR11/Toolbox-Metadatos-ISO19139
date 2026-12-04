@@ -22,6 +22,13 @@
 <main>
 <!-- ============================================================ GENERAR -->
 <section id="vista-generar" class="vista">
+<div class="asistente">
+<aside class="lateral" aria-label="Pasos del asistente">
+  <div class="progreso" aria-hidden="true"><span id="progreso-barra"></span></div>
+  <p class="progreso-texto" id="progreso-texto"></p>
+  <ol id="lista-pasos" class="lista-pasos"></ol>
+</aside>
+<div class="contenido-asistente">
 <fieldset class="selector-producto" id="selector-producto">
   <legend>Producto del que se genera el metadato</legend>
   <label><input type="radio" name="producto" value="orto" checked> <strong>Ortoimagen</strong><small>GeoTIFF</small></label>
@@ -40,7 +47,8 @@
       </label>
       <label class="campo" data-solo="gdb">Base de datos vectorial (.gdb o .gpkg) <span class="req">*</span>
         <span class="ruta"><input name="gdb" type="text" placeholder="D:\proyecto\Carto2000_15759006_20250225.gdb" spellcheck="false">
-          <button type="button" class="sec" data-examinar="gdb" data-para="gdb">Examinar…</button></span>
+          <button type="button" class="sec" data-examinar="gdb" data-para="gdb">Carpeta .gdb…</button>
+          <button type="button" class="sec" data-examinar="gpkg" data-para="gdb">GeoPackage…</button></span>
       </label>
       <label class="campo">Polígono límite del proyecto <span class="req">*</span>
         <span class="ruta"><input name="limite" type="text" placeholder="D:\proyecto\limite.shp (shp, gpkg, geojson, kml o .gdb)" spellcheck="false">
@@ -50,7 +58,7 @@
         <select name="capa_limite"></select>
       </label>
       <label class="campo">Carpeta de salida <span class="req">*</span>
-        <span class="ruta"><input name="carpeta_salida" type="text" placeholder="D:\proyecto\metadatos" spellcheck="false">
+        <span class="ruta"><input name="carpeta_salida" type="text" placeholder="D:\proyecto\metadatos (se crea si no existe)" spellcheck="false">
           <button type="button" class="sec" data-examinar="carpeta" data-para="carpeta_salida">Examinar…</button></span>
       </label>
       <div class="acciones-linea">
@@ -78,6 +86,11 @@
             <datalist id="lista-tipos-proyecto"><option value="Proyecto de ingeniería"><option value="Proyecto vial"><option value="Proyecto minero"><option value="Proyecto hidroeléctrico"><option value="Proyecto de infraestructura"><option value="Proyecto ambiental"></datalist></label>
         </div>
         <p class="ayuda">Escriba el sitio como debe leerse después de «proyecto de ingeniería en …», con su artículo («el portal de salida del túnel…»); si es un nombre propio, escríbalo sin artículo. El título, el resumen, el propósito, el linaje y las palabras clave de lugar se redactan para el proyecto; el producto conserva el nombre de su archivo y, si está en un sistema de referencia local, este se describe por sus parámetros y el área se da en ese sistema. Departamento y municipio se mantienen como contexto.</p>
+      </div>
+      <div class="acciones-linea">
+        <button type="button" class="sec" id="btn-ubicar">Ubicar desde el límite</button>
+        <button type="button" class="enlace" id="btn-igac">Actualizar copia del IGAC</button>
+        <span id="estado-ubicacion" class="tenue" role="status" aria-live="polite"></span>
       </div>
       <div class="rejilla r3">
         <label class="campo">Departamento <span class="req">*</span><select name="departamento"></select></label>
@@ -236,14 +249,31 @@
     </div>
   </details>
 
+  <section class="bloque revision" id="paso-revision" aria-labelledby="titulo-revision">
+    <h2 class="titulo-paso" id="titulo-revision" tabindex="-1"><span class="paso">8</span> Revisar y generar</h2>
+    <div class="cuerpo">
+      <p class="ayuda">Compruebe los datos principales. Puede volver a cualquier paso con «Editar»; nada se pierde al cambiar de paso.</p>
+      <div id="faltantes"></div>
+      <dl id="resumen" class="resumen"></dl>
+    </div>
+  </section>
+
   <div class="barra">
+    <button type="button" class="sec" id="btn-anterior">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg> Anterior</button>
+    <button type="button" class="sec" id="btn-siguiente">Siguiente
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <span class="separador"></span>
+    <button type="button" class="enlace" id="btn-limpiar">Limpiar formulario</button>
+    <button type="button" class="enlace" id="btn-perfil">Guardar perfil de la organización</button>
     <button type="submit" id="btn-generar" class="principal">Generar y validar metadato</button>
-    <button type="button" class="sec" id="btn-perfil">Guardar perfil de la organización</button>
-    <span id="estado" class="tenue" role="status"></span>
+    <span id="estado" class="tenue estado-barra" role="status" aria-live="polite"></span>
   </div>
 </form>
 
 <section id="resultado" class="resultado oculto" aria-live="polite"></section>
+</div>
+</div>
 </section>
 
 <!-- ============================================================ VALIDAR -->
@@ -269,15 +299,6 @@
 </main>
 
 <!-- Explorador de archivos integrado (alternativa al diálogo del sistema) -->
-<dialog id="explorador">
-  <form method="dialog" class="explorador">
-    <header><strong id="exp-titulo">Seleccionar</strong><button class="enlace" value="cancelar" aria-label="Cerrar">✕</button></header>
-    <div class="exp-ruta"><button type="button" class="sec" id="exp-subir" title="Subir un nivel">↑</button>
-      <input id="exp-ruta" type="text" spellcheck="false" aria-label="Ruta actual"><button type="button" class="sec" id="exp-ir">Ir</button></div>
-    <ul id="exp-lista" class="exp-lista"></ul>
-    <footer><span id="exp-aviso" class="tenue"></span><button type="button" id="exp-elegir" class="principal oculto">Elegir esta carpeta</button></footer>
-  </form>
-</dialog>
 
 <template id="tpl-contacto">
   <div class="rejilla r2">

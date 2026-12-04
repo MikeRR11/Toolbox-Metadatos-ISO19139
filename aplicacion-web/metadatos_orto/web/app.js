@@ -85,6 +85,7 @@ function aplicarPerfil(datos, prefijo = "") {
 function limpiarErrores() {
   $$(".invalido", form).forEach((e) => e.classList.remove("invalido"));
   $$(".msj-campo", form).forEach((e) => e.remove());
+  $$(".con-error", form).forEach((e) => e.classList.remove("con-error"));
 }
 function marcarErrores(campos) {
   let primero = null;
@@ -93,17 +94,175 @@ function marcarErrores(campos) {
     if (!el || !el.classList) continue;
     el.classList.add("invalido");
     el.closest("label, fieldset")?.insertAdjacentHTML("beforeend", `<span class="msj-campo">${esc(mensaje)}</span>`);
-    el.closest("details:not([open])")?.setAttribute("open", "");
-    el.closest("details.bloque:not([open])")?.setAttribute("open", "");
+    el.closest("details.sub:not([open])")?.setAttribute("open", "");
+    el.closest("details.bloque")?.classList.add("con-error");
     primero ??= el;
   }
-  primero?.scrollIntoView({ block: "center", behavior: "smooth" });
-  primero?.focus({ preventScroll: true });
+  pintarPasos();
+  if (!primero) return;
+  const bloque = primero.closest("details.bloque");
+  if (bloque) irAPaso(PASOS.indexOf(bloque) + 1, false);
+  primero.scrollIntoView({ block: "center", behavior: suave() });
+  primero.focus({ preventScroll: true });
 }
+
+// ------------------------------------------------------------------ asistente por pasos
+// Los 7 bloques del formulario se muestran de a uno; el 8.º paso resume y genera. Ningún dato se pierde al cambiar de paso.
+const PASOS = $$("details.bloque", form);
+const TOTAL = PASOS.length + 1;
+let pasoActual = 1;
+const suave = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+const tituloPaso = (b) => [...$("summary", b).childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim();
+const valor = (nombre) => (form.elements[nombre]?.value ?? "").trim();
+// Lo obligatorio de cada paso: [nombre del campo, rótulo para el usuario]
+function obligatorios(n) {
+  const p = producto();
+  if (n === 1) return [p === "gdb" ? ["gdb", "Base de datos vectorial"] : ["raster", p === "mdt" ? "MDT (GeoTIFF)" : "Ortoimagen (GeoTIFF)"],
+    ["limite", "Polígono límite"], ["carpeta_salida", "Carpeta de salida"]];
+  if (n === 2) return [["departamento", "Departamento"], ["fecha_vuelo", TEXTOS_PRODUCTO[p].fecha], ["sensor", "Sensor"],
+    ...(esProyecto() ? [["proyecto", "Sitio o nombre del proyecto"]] : []), ...(p === "gdb" ? [] : [["#categorias", "Categoría temática ISO"]])];
+  if (n === 3) return [["organizacion.organizacion", "Nombre de la organización"]];
+  return [];
+}
+const faltan = (n) => obligatorios(n).filter(([c]) => c === "#categorias" ? !$$("#categorias input:checked").length : !valor(c));
+function pintarPasos() {
+  const lista = $("#lista-pasos");
+  const titulos = [...PASOS.map(tituloPaso), "Revisar y generar"];
+  let completos = 0, requeridos = 0;
+  lista.innerHTML = titulos.map((t, i) => {
+    const n = i + 1, req = obligatorios(n).length, f = n < TOTAL ? faltan(n).length : 0;
+    const error = PASOS[i]?.classList.contains("con-error");
+    if (req) { requeridos += req; completos += req - f; }
+    const est = error ? ["error", "Revise los campos marcados"] : n === TOTAL ? ["", "Resumen y generación"]
+      : f ? ["pendiente", `${f} obligatorio${f === 1 ? "" : "s"} por completar`] : req ? ["ok", "Completo"] : ["", "Opcional"];
+    const icono = est[0] === "ok" ? `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>` : n;
+    return `<li><button type="button" data-ir="${n}" class="${est[0]}"${n === pasoActual ? ' aria-current="step"' : ""}>
+      <span class="num">${icono}</span><span class="txt"><strong>${esc(t)}</strong><small>${est[1]}</small></span></button></li>`;
+  }).join("");
+  $("#progreso-barra").style.width = `${requeridos ? Math.round((completos / requeridos) * 100) : 100}%`;
+  $("#progreso-texto").textContent = `Paso ${pasoActual} de ${TOTAL} · ${completos} de ${requeridos} datos obligatorios`;
+}
+function irAPaso(n, enfocar = true) {
+  pasoActual = Math.min(Math.max(1, n), TOTAL);
+  PASOS.forEach((b, i) => { b.classList.toggle("activo", i + 1 === pasoActual); b.open = true; });
+  $("#paso-revision").classList.toggle("activo", pasoActual === TOTAL);
+  if (pasoActual === TOTAL) pintarRevision();
+  $("#btn-anterior").disabled = pasoActual === 1;
+  $("#btn-siguiente").classList.toggle("oculto", pasoActual === TOTAL);
+  $("#btn-generar").classList.toggle("atenuado", pasoActual !== TOTAL);
+  history.replaceState(null, "", `#paso-${pasoActual}`);
+  pintarPasos();
+  if (enfocar) {
+    const titulo = pasoActual === TOTAL ? $("#titulo-revision") : $("summary", PASOS[pasoActual - 1]);
+    $(".asistente").scrollIntoView({ behavior: suave(), block: "start" });
+    titulo.focus({ preventScroll: true });
+  }
+}
+function textoSelect(nombre) { const s = form.elements[nombre]; return s?.value ? s.selectedOptions[0].textContent : ""; }
+function pintarRevision() {
+  const p = producto(), d = leerFormulario();
+  const pendientes = [];
+  for (let n = 1; n < TOTAL; n++) for (const [, rotulo] of faltan(n)) pendientes.push([n, rotulo]);
+  $("#faltantes").innerHTML = pendientes.length
+    ? `<div class="aviso" role="alert"><strong>Faltan ${pendientes.length} dato${pendientes.length === 1 ? "" : "s"} obligatorio${pendientes.length === 1 ? "" : "s"}:</strong>
+        <ul>${pendientes.map(([n, r]) => `<li>${esc(r)} — <button type="button" class="enlace" data-ir="${n}">ir al paso ${n}</button></li>`).join("")}</ul></div>`
+    : `<p class="listo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg> Todo lo obligatorio está completo.</p>`;
+  const ubic = esProyecto() ? `${d.tipo_proyecto || "Proyecto"}: ${d.proyecto || "—"}` :
+    [textoSelect("centro_poblado"), textoSelect("municipio"), textoSelect("departamento")].filter(Boolean)[0] || "—";
+  const filas = [
+    [1, "Producto", $(`input[name="producto"][value="${p}"]`).closest("label").querySelector("strong").textContent],
+    [1, p === "gdb" ? "Base vectorial" : "Insumo", d.gdb || d.raster || "—"],
+    [1, "Límite", d.limite || "—"], [1, "Salida", d.carpeta_salida || "—"],
+    [2, "Ubicación", ubic], [2, TEXTOS_PRODUCTO[p].fecha, d.fecha_vuelo || "—"], [2, "Sensor", d.sensor || "—"],
+    [2, "Título", d.titulo || "Se redacta al generar"],
+    [3, "Organización", d.organizacion?.organizacion || "—"],
+    [4, "Licencia", d.licencia ? d.licencia.slice(0, 140) + (d.licencia.length > 140 ? "…" : "") : "Sin texto de licencia"],
+    [6, "Informes de calidad", String(d.informes.length)],
+    [7, "Salidas", ["XML", d.miniatura && "miniatura PNG", d.pdf && "PDF"].filter(Boolean).join(" · ")],
+  ];
+  $("#resumen").innerHTML = filas.map(([n, k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd>
+    <button type="button" class="enlace" data-ir="${n}" aria-label="Editar ${esc(k)} (paso ${n})">Editar</button></div>`).join("");
+}
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-ir]"); if (b) irAPaso(Number(b.dataset.ir)); });
+$("#btn-anterior").addEventListener("click", () => irAPaso(pasoActual - 1));
+$("#btn-siguiente").addEventListener("click", () => irAPaso(pasoActual + 1));
+PASOS.forEach((b) => { const s = $("summary", b); s.tabIndex = -1; s.addEventListener("click", (e) => e.preventDefault()); });
+let pendientePintar = 0;
+const repintar = () => { cancelAnimationFrame(pendientePintar); pendientePintar = requestAnimationFrame(pintarPasos); };
+form.addEventListener("input", (e) => {
+  e.target.closest("details.bloque")?.classList.remove("con-error");
+  if (e.target.classList.contains("invalido")) {
+    e.target.classList.remove("invalido");
+    $(".msj-campo", e.target.closest("label, fieldset") || form)?.remove();
+  }
+  repintar();
+});
+form.addEventListener("change", repintar);
+// Enter en un campo de texto no envía el formulario: avanza al siguiente paso solo con los botones.
+form.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input:not([type=checkbox]):not([type=radio])")) e.preventDefault(); });
 function mostrarError(e, elEstado) {
   if (e.datos?.codigo === "campos") marcarErrores(e.datos.campos);
   estado(elEstado, e.message, "fallo");
 }
+
+// ------------------------------------------------------------------ datos propios de cada producto y borrador
+// El insumo, las fechas y los textos pertenecen a un producto: al cambiar de producto no se arrastran al otro.
+const PROPIOS = ["raster", "fecha_vuelo", "fecha_vuelo_fin", "sensor", "nubes", "nombre_producto", "titulo", "resumen", "escala",
+  "nombres_bandas", "declaracion_calidad"];
+const CLAVE_BORRADOR = "metadatos-borrador";
+let memoria = {}, base = {}, productoAnterior = "orto", borradorListo = false, esperaBorrador = 0;
+const propios = () => Object.fromEntries(PROPIOS.filter((n) => form.elements[n]).map((n) => [n, form.elements[n].value]));
+const ponerPropios = (v) => { for (const [n, x] of Object.entries(v)) if (form.elements[n]) form.elements[n].value = x; };
+function cambiarProducto() {
+  memoria[productoAnterior] = propios();
+  productoAnterior = producto();
+  ponerPropios(memoria[productoAnterior] || base);
+  ultimoAnalisis = null;
+  estado($("#estado"), "");
+  aplicarProducto();
+  guardarBorrador();
+}
+function guardarBorrador() {
+  if (!borradorListo) return;
+  clearTimeout(esperaBorrador);
+  esperaBorrador = setTimeout(escribirBorrador, 250);
+}
+function escribirBorrador() {
+  if (!borradorListo) return;
+  const campos = Object.fromEntries($$("[name]", form).map((el) => [el.name, el.type === "checkbox" ? el.checked : el.value]));
+  const informes = $$("#informes .informe").map((c) => Object.fromEntries($$("[data-i]", c).map((el) => [el.dataset.i, el.value])));
+  const categorias = $$("#categorias input:checked").map((c) => c.value);
+  try {
+    localStorage.setItem(CLAVE_BORRADOR, JSON.stringify({ producto: producto(), ubicacion: $("#tipo-ubicacion").value, campos, categorias, informes, memoria }));
+  } catch { /* sin almacenamiento disponible: el formulario funciona igual, solo no se conserva */ }
+}
+async function restaurarBorrador() {
+  let b = null;
+  try { b = JSON.parse(localStorage.getItem(CLAVE_BORRADOR)); } catch { return false; }
+  if (!b?.campos) return false;
+  const radio = $(`input[name="producto"][value="${b.producto}"]`);
+  if (radio) radio.checked = true;
+  productoAnterior = producto();
+  memoria = b.memoria || {};
+  $("#tipo-ubicacion").value = b.ubicacion || "municipal";
+  aplicarProducto();
+  for (const [nombre, v] of Object.entries(b.campos)) {
+    const el = form.elements[nombre];
+    if (el && el.name) escribirCampo(el, v);
+  }
+  $$("#categorias input").forEach((c) => { c.checked = (b.categorias || []).includes(c.value); });
+  (b.informes || []).forEach(agregarInforme);
+  // municipio y centro poblado dependen de las listas del departamento
+  const { departamento, municipio, centro_poblado: centro } = b.campos;
+  if (departamento) await cargarMunicipios(departamento);
+  if (municipio) { form.elements.municipio.value = municipio; await cargarCentros(municipio); }
+  if (centro) form.elements.centro_poblado.value = centro;
+  return true;
+}
+form.addEventListener("input", guardarBorrador);
+form.addEventListener("change", guardarBorrador);
+form.addEventListener("click", guardarBorrador);
+addEventListener("pagehide", escribirBorrador);
 
 // ------------------------------------------------------------------ inicio
 async function iniciar() {
@@ -124,7 +283,7 @@ async function iniciar() {
   form.elements.remuestreo.innerHTML = opcion("", "(no declarar)") + OPC.remuestreos.map((r) => opcion(r, r)).join("");
   $("#plantilla-licencia").insertAdjacentHTML("beforeend", Object.entries(OPC.licencias).map(([k, l]) => opcion(k, l.etiqueta)).join(""));
   $("#categorias").innerHTML = Object.entries(OPC.categorias).map(([v, t]) =>
-    `<label class="casilla"><input type="checkbox" value="${v}"${v === "imageryBaseMapsEarthCover" ? " checked" : ""}> ${esc(t)}</label>`).join("");
+    `<label class="casilla"><input type="checkbox" value="${v}"${OPC.productos.orto.categorias.includes(v) ? " checked" : ""}> ${esc(t)}</label>`).join("");
   form.elements.departamento.innerHTML = opcion("", "Seleccione…") +
     OPC.departamentos.map((d) => opcion(d.codigo, `${d.codigo} · ${d.nombre.replace(/^(de|del) /, "")}`)).join("");
 
@@ -138,11 +297,22 @@ async function iniciar() {
   const perfil = await api("/api/perfil");
   aplicarPerfil(perfil.datos);
   aplicarProducto();
-  if (Object.keys(perfil.datos).length) estado($("#estado"), "Perfil de la organización cargado.");
+  base = { ...propios(), raster: "", titulo: "", resumen: "", nombre_producto: "" };
+  const restaurado = await restaurarBorrador();
+  if (restaurado) aplicarProducto();
+  borradorListo = true;
+  irAPaso(Number((location.hash.match(/^#paso-(\d)$/) || [])[1]) || 1, false);
+  if (restaurado) {
+    estado($("#estado"), "Formulario recuperado.");
+    setTimeout(() => { if ($("#estado").textContent === "Formulario recuperado.") estado($("#estado"), ""); }, 5000);
+  }
+  else if (Object.keys(perfil.datos).length) estado($("#estado"), "Perfil de la organización cargado.");
 }
 
 // ------------------------------------------------------------------ producto
 // Muestra solo los campos del producto elegido y cambia los valores por defecto que dependen de él.
+const categoriasGdb = () => OPC.productos.gdb[form.elements.modo_captura.value === "digitalizacion_sin_curvas" ? "categorias_sin_curvas" : "categorias_con_curvas"];
+const marcarCategorias = (lista) => $$("#categorias input").forEach((c) => { c.checked = lista.includes(c.value); });
 const iguales = (a, b) => a.length === b.length && a.every((v) => b.includes(v));
 function aplicarProducto() {
   const p = producto(), t = TEXTOS_PRODUCTO[p], def = OPC.productos[p], todos = Object.values(OPC.productos);
@@ -157,7 +327,10 @@ function aplicarProducto() {
   const claves = leerCampo(form.elements.palabras_clave);
   if (!claves.length || todos.some((o) => iguales(claves, o.palabras_clave))) form.elements.palabras_clave.value = def.palabras_clave.join(", ");
   const cats = $$("#categorias input:checked").map((c) => c.value);
-  if (!cats.length || todos.some((o) => iguales(cats, o.categorias))) $$("#categorias input").forEach((c) => { c.checked = def.categorias.includes(c.value); });
+  // También cuentan como «por defecto» las listas de la GDB y las de versiones anteriores (borradores o perfiles guardados).
+  const porDefecto = [...todos.map((o) => o.categorias), OPC.productos.gdb.categorias_con_curvas, OPC.productos.gdb.categorias_sin_curvas,
+    ["imageryBaseMapsEarthCover"], ["elevation"]];
+  if (!cats.length || porDefecto.some((l) => l.length && iguales(cats, l))) marcarCategorias(p === "gdb" ? categoriasGdb() : def.categorias);
   const prop = form.elements.proposito.value.trim();
   if (!prop || todos.some((o) => o.proposito === prop)) form.elements.proposito.value = def.proposito;
   const fmt = form.elements.formato_nombre.value.trim();
@@ -166,8 +339,9 @@ function aplicarProducto() {
   $("#btn-proposito").classList.toggle("oculto", p !== "orto");
   $("#analisis").classList.add("oculto"); $("#resultado").classList.add("oculto"); estado($("#estado-analisis"), "");
   limpiarErrores();
+  pintarPasos();
 }
-$$('input[name="producto"]').forEach((r) => r.addEventListener("change", aplicarProducto));
+$$('input[name="producto"]').forEach((r) => r.addEventListener("change", cambiarProducto));
 
 // ------------------------------------------------------------------ ubicación municipal o de proyecto
 const esProyecto = () => $("#tipo-ubicacion").value === "proyecto";
@@ -178,19 +352,45 @@ function aplicarUbicacion() {
 $("#tipo-ubicacion").addEventListener("change", () => { aplicarUbicacion(); if (ultimoAnalisis) pintarAnalisis(ultimoAnalisis); });
 
 // ------------------------------------------------------------------ DIVIPOLA
-form.elements.departamento.addEventListener("change", async (e) => {
+async function cargarMunicipios(depto) {
   const mun = form.elements.municipio, cp = form.elements.centro_poblado;
   mun.innerHTML = opcion("", "(todo el departamento)"); cp.innerHTML = opcion("", "(todo el municipio)");
-  if (!e.target.value) return;
-  const lista = await api(`/api/divipola/municipios?depto=${encodeURIComponent(e.target.value)}`);
+  if (!depto) return;
+  const lista = await api(`/api/divipola/municipios?depto=${encodeURIComponent(depto)}`);
   mun.insertAdjacentHTML("beforeend", lista.map((m) => opcion(m.codigo, `${m.codigo} · ${m.nombre}`)).join(""));
-});
-form.elements.municipio.addEventListener("change", async (e) => {
+}
+async function cargarCentros(mpio) {
   const cp = form.elements.centro_poblado;
   cp.innerHTML = opcion("", "(todo el municipio)");
-  if (!e.target.value) return;
-  const lista = await api(`/api/divipola/centros?mpio=${encodeURIComponent(e.target.value)}`);
+  if (!mpio) return;
+  const lista = await api(`/api/divipola/centros?mpio=${encodeURIComponent(mpio)}`);
   cp.insertAdjacentHTML("beforeend", lista.map((c) => opcion(c.codigo, `${c.codigo} · ${c.nombre}${c.cabecera ? " (cabecera municipal)" : ""}`)).join(""));
+}
+form.elements.departamento.addEventListener("change", (e) => cargarMunicipios(e.target.value));
+form.elements.municipio.addEventListener("change", (e) => cargarCentros(e.target.value));
+
+// ------------------------------------------------------------------ ubicación desde la división del IGAC
+form.elements.modo_captura.addEventListener("change", () => { if (producto() === "gdb") aplicarProducto(); });
+async function ubicarDesdeLimite() {
+  const est = $("#estado-ubicacion"), l = ultimoAnalisis?.limite;
+  if (!l) { estado(est, "Primero indique el polígono límite y pulse «Analizar archivos».", "fallo"); return; }
+  try {
+    const u = await api(`/api/ubicar?lon=${(l.oeste + l.este) / 2}&lat=${(l.sur + l.norte) / 2}`);
+    form.elements.departamento.value = u.departamento;
+    await cargarMunicipios(u.departamento);
+    form.elements.municipio.value = u.municipio;
+    await cargarCentros(u.municipio);
+    form.elements.centro_poblado.value = u.centro_poblado;
+    estado(est, `Ubicación tomada del límite (copia del IGAC del ${u.fecha_copia}). Verifíquela.`);
+    pintarPasos(); guardarBorrador();
+  } catch (e) { estado(est, e.message, "fallo"); }
+}
+$("#btn-ubicar").addEventListener("click", ubicarDesdeLimite);
+$("#btn-igac").addEventListener("click", async (e) => {
+  const est = $("#estado-ubicacion");
+  ocupado(e.target, true); estado(est, "Descargando del IGAC (puede tardar varios minutos)…");
+  try { const r = await api("/api/igac/actualizar", {}); estado(est, `Copia del IGAC actualizada (${r.copia}).`); }
+  catch (err) { estado(est, err.message, "fallo"); } finally { ocupado(e.target, false); }
 });
 
 // ------------------------------------------------------------------ análisis de archivos
@@ -269,8 +469,14 @@ async function analizar() {
   try {
     ultimoAnalisis = await api("/api/analizar", { raster: d.raster || "", gdb: d.gdb || "", limite: d.limite, capa_limite: d.capa_limite });
     pintarAnalisis(ultimoAnalisis);
+    // solo se llena sola si el usuario aún no ha elegido departamento
+    if (ultimoAnalisis.limite && !form.elements.departamento.value) await ubicarDesdeLimite();
     const fallos = Object.keys(ultimoAnalisis.errores).length;
-    estado(est, fallos ? "Revise los errores señalados." : "Archivos leídos correctamente.", fallos ? "fallo" : "tenue");
+    limpiarErrores();
+    const marcados = Object.entries(ultimoAnalisis.errores).filter(([campo]) => ["raster", "gdb", "limite"].includes(campo))
+      .map(([campo, mensaje]) => ({ campo, mensaje }));
+    if (marcados.length) marcarErrores(marcados); else pintarPasos();
+    estado(est, fallos ? Object.values(ultimoAnalisis.errores).join(" ") : "Archivos leídos correctamente.", fallos ? "fallo" : "tenue");
     return ultimoAnalisis;
   } catch (e) { estado(est, e.message, "fallo"); return null; } finally { ocupado(boton, false); }
 }
@@ -325,6 +531,15 @@ $("#btn-perfil").addEventListener("click", async (e) => {
   } catch (err) { estado($("#estado"), err.message, "fallo"); } finally { ocupado(e.target, false); }
 });
 
+$("#btn-limpiar").addEventListener("click", () => {
+  if (!confirm("¿Borrar todo lo escrito en el formulario?\n(El perfil guardado de la organización se conserva.)")) return;
+  borradorListo = false;
+  clearTimeout(esperaBorrador);
+  localStorage.removeItem(CLAVE_BORRADOR);
+  history.replaceState(null, "", "#paso-1");
+  location.reload();
+});
+
 // ------------------------------------------------------------------ resultado
 function pintarReporte(rep) {
   const sello = rep.valido
@@ -338,58 +553,176 @@ function pintarReporte(rep) {
     : `<p class="tenue">Sin errores ni advertencias: cumple los XSD oficiales, las listas de códigos y las reglas condicionales de ISO 19115.</p>`;
   return `<div class="veredicto">${sello}<span class="tenue">${detalle}</span></div>${tabla}`;
 }
-// Editor del XML: validar, guardar cambios y generar solo el PDF. Lo usan el resultado y «Abrir un XML».
+// ------------------------------------------------------------------ editor del metadato
+// Dos vistas del mismo XML: «Documento» (las secciones y rótulos del PDF, con cada valor editable en su sitio)
+// y «XML» (el texto completo, para cambios de estructura). Lo usan el resultado y «Abrir un XML».
+const OPCIONES_SI_NO = { true: "Yes", false: "No" };
+function controlDoc(c) {
+  const atr = `data-ruta="${esc(c.ruta)}" aria-label="${esc(c.rotulo || "Valor")}"`;
+  const v = c.valor;
+  if (c.control === "parrafo") return `<textarea class="doc-in" rows="2" ${atr}>${esc(v)}</textarea>`;
+  if (c.control === "opciones" || c.control === "booleano") {
+    const op = c.control === "booleano" ? OPCIONES_SI_NO : c.opciones;
+    return `<select class="doc-in" ${atr}>${Object.entries(op).map(([k, t]) =>
+      `<option value="${esc(k)}"${k === v ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+  }
+  if (c.control === "fecha" && /^\d{4}-\d{2}-\d{2}$/.test(v)) return `<input class="doc-in" type="date" value="${esc(v)}" ${atr}>`;
+  if (c.control === "fechahora" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(v))
+    return `<input class="doc-in" type="datetime-local" step="1" value="${esc(v)}" ${atr}>`;
+  const extra = c.control === "numero" ? ' inputmode="decimal"' : "";
+  return `<input class="doc-in" type="text" value="${esc(v)}" size="${Math.max(6, Math.min(v.length + 2, 60))}"${extra} ${atr}>` +
+    (c.unidad ? `<span class="doc-unidad">${esc(c.unidad)}</span>` : "");
+}
+function elementoDoc(e) {
+  const nivel = e.nivel ? ` nivel-${e.nivel}` : "";
+  if (e.tipo === "subtitulo") return e.nivel === 2 ? `<p class="doc-cat${nivel}">${esc(e.texto)}</p>` : `<h4 class="doc-h3">${esc(e.texto)}</h4>`;
+  if (e.tipo === "vacio") return `<p class="doc-vacio">${esc(e.texto)}</p>`;
+  if (e.tipo === "info") return `<p class="doc-info${nivel}"><b>${esc(e.rotulo)}</b> ${e.valor ? `${esc(e.valor)}
+    <span class="doc-ro" title="Este valor se calcula al generar el PDF; no se edita aquí">solo lectura</span>`
+    : `<i>${esc(e.vacio || "")}</i> <span class="doc-ro" title="El XML no tiene este elemento; agréguelo en la vista XML si lo necesita">no está en el XML</span>`}</p>`;
+  if (e.tipo === "rejilla") return `<div class="doc-rejilla">${e.campos.map((c) =>
+    `<label><span>${esc(c.rotulo)}</span>${controlDoc(c)}</label>`).join("")}</div>`;
+  if (e.tipo === "lista") return `<div class="doc-campo doc-lista${nivel}"><b>${esc(e.rotulo)}</b>
+    <div class="doc-items${e.campos.some((c) => c.control === "parrafo") ? " bloquesito" : ""}">${e.campos.map(controlDoc).join("")}</div></div>`;
+  if (e.control === "parrafo" && !e.nivel) return `<div class="doc-campo doc-parrafo"><h4 class="doc-h3">${esc(e.rotulo)}</h4>${controlDoc(e)}</div>`;
+  return `<div class="doc-campo${nivel}"><b>${esc(e.rotulo)}</b> ${controlDoc(e)}</div>`;
+}
+function pintarHoja(hoja, doc) {
+  const [cabecera, ...resto] = doc.secciones;
+  const titulo = cabecera.elementos.find((e) => e.tipo === "campo" && e.rotulo === "Title");
+  const sinTitulo = cabecera.elementos.filter((e) => e !== titulo);
+  hoja.innerHTML = (titulo ? `<textarea class="doc-in doc-titulo" rows="1" data-ruta="${esc(titulo.ruta)}" aria-label="Título">${esc(titulo.valor)}</textarea>` : "") +
+    `<hr>${sinTitulo.map(elementoDoc).join("")}` +
+    resto.map((s, i) => `<section class="doc-seccion" id="doc-sec-${i}"><h3>${esc(s.titulo)}</h3><hr>${s.elementos.map(elementoDoc).join("")}</section>`).join("");
+  $$("textarea.doc-in", hoja).forEach(crecer);
+  return resto.map((s, i) => [`doc-sec-${i}`, s.titulo]);
+}
+function crecer(t) { t.style.height = "auto"; t.style.height = `${t.scrollHeight + 2}px`; }
+
 function montarEditor(caja, r, raster) {
-  caja.innerHTML = `<details open class="editor"><summary>Ver y modificar el XML</summary>
-      <textarea class="xml" spellcheck="false" aria-label="XML del metadato"></textarea>
-      <div class="acciones-linea">
-        <button type="button" class="sec" data-a="validar">Validar</button>
-        <button type="button" class="sec" data-a="guardar" disabled>Guardar cambios</button>
-        <button type="button" data-a="pdf">Generar solo el PDF</button>
-        <a class="boton sec oculto" target="_blank" rel="noopener" data-a="ver">Ver PDF</a>
-        <button type="button" class="sec" data-a="copiar">Copiar XML</button>
-        <span class="tenue" data-a="estado"></span></div>
-      <div class="reporte-editor"></div></details>`;
-  const area = $("textarea", caja), est = $('[data-a="estado"]', caja), rep = $(".reporte-editor", caja);
+  caja.innerHTML = `<div class="editor">
+    <div class="editor-barra">
+      <div class="segmentos" role="tablist" aria-label="Vista del metadato">
+        <button type="button" role="tab" aria-selected="true" data-v="doc">Documento (como el PDF)</button>
+        <button type="button" role="tab" aria-selected="false" data-v="xml">XML</button>
+      </div>
+      <label class="ir-seccion">Ir a <select data-a="secciones" aria-label="Ir a la sección"></select></label>
+      <span class="contador" data-a="contador" aria-live="polite"></span>
+    </div>
+    <p class="ayuda doc-ayuda">Haga clic en cualquier valor para corregirlo. Los rótulos son los del PDF; lo marcado «solo lectura» se calcula al generar el PDF.
+      Para agregar o quitar elementos use la vista XML.</p>
+    <div class="hoja-marco" data-panel="doc"><article class="hoja" aria-label="Metadato con el diseño del PDF"><p class="doc-vacio">Cargando…</p></article></div>
+    <textarea class="xml oculto" data-panel="xml" spellcheck="false" aria-label="XML del metadato"></textarea>
+    <div class="acciones-linea editor-acciones">
+      <button type="button" class="principal" data-a="guardar" disabled>Guardar cambios</button>
+      <button type="button" class="sec" data-a="descartar" disabled>Descartar cambios</button>
+      <button type="button" class="sec" data-a="validar">Validar</button>
+      <button type="button" class="sec" data-a="pdf">Generar solo el PDF</button>
+      <a class="boton sec oculto" target="_blank" rel="noopener" data-a="ver">Ver PDF</a>
+      <button type="button" class="enlace" data-a="copiar">Copiar XML</button>
+      <span class="tenue" data-a="estado" role="status" aria-live="polite"></span></div>
+    <div class="reporte-editor"></div></div>`;
   const b = (a) => $(`[data-a="${a}"]`, caja);
-  let guardado = r.xml;
-  area.value = r.xml;
-  const verPdf = (ruta) => {
-    b("ver").href = `/api/pdf?ruta=${encodeURIComponent(ruta)}&t=${Date.now()}`;
-    b("ver").classList.remove("oculto");
+  const area = $('[data-panel="xml"]', caja), hoja = $(".hoja", caja), est = b("estado"), rep = $(".reporte-editor", caja);
+  let guardado = r.xml, xml = r.xml, vista = "doc";
+  const cambios = new Map();
+  area.value = xml;
+  const pendiente = () => cambios.size > 0 || xml !== guardado || area.value !== xml;
+  const actualizar = () => {
+    const n = cambios.size, p = pendiente();
+    b("guardar").disabled = !p; b("descartar").disabled = !p;
+    b("contador").textContent = n ? `${n} valor${n === 1 ? "" : "es"} modificado${n === 1 ? "" : "s"} sin guardar` : p ? "Cambios sin guardar" : "";
   };
+  const verPdf = (ruta) => { b("ver").href = `/api/pdf?ruta=${encodeURIComponent(ruta)}&t=${Date.now()}`; b("ver").classList.remove("oculto"); };
   if (r.ruta_pdf) verPdf(r.ruta_pdf);
-  const pendiente = () => area.value !== guardado;
-  area.addEventListener("input", () => {
-    b("guardar").disabled = !pendiente();
-    estado(est, pendiente() ? "Hay cambios sin guardar." : "");
+
+  async function cargarDocumento() {
+    const d = await api("/api/xml/documento", { contenido: xml });
+    const secciones = pintarHoja(hoja, d);
+    b("secciones").innerHTML = opcion("", "Sección…") + secciones.map(([id, t]) => opcion(id, t)).join("");
+    cambios.clear(); actualizar();
+  }
+  // Pasa al XML los valores editados en el documento (no guarda el archivo).
+  async function aplicarCambios() {
+    if (!cambios.size) return;
+    const a = await api("/api/xml/aplicar", { contenido: xml, cambios: [...cambios].map(([ruta, valor]) => ({ ruta, valor })) });
+    xml = a.xml; area.value = xml; cambios.clear();
+  }
+  async function textoActual() {
+    if (vista === "xml") xml = area.value; else await aplicarCambios();
+    return xml;
+  }
+  hoja.addEventListener("input", (e) => {
+    const el = e.target.closest("[data-ruta]");
+    if (!el) return;
+    if (el.tagName === "TEXTAREA") crecer(el);
+    cambios.set(el.dataset.ruta, el.value);
+    // el mismo valor puede aparecer en dos sitios del PDF (p. ej. la extensión): se mantienen iguales
+    $$("[data-ruta]", hoja).forEach((otro) => {
+      if (otro !== el && otro.dataset.ruta === el.dataset.ruta) { otro.value = el.value; otro.classList.add("editado"); }
+    });
+    el.classList.add("editado");
+    actualizar();
   });
+  area.addEventListener("input", actualizar);
+  b("secciones").addEventListener("change", (e) => {
+    if (!e.target.value) return;
+    $(`#${e.target.value}`, hoja).scrollIntoView({ behavior: suave(), block: "start" });
+    e.target.value = "";
+  });
+
   const accion = async (boton, texto, f) => {
     ocupado(boton, true); estado(est, texto);
-    try { await f(); } catch (e) { estado(est, e.message, "fallo"); } finally { ocupado(boton, false); b("guardar").disabled = !pendiente(); }
+    try { await f(); } catch (e) { estado(est, e.message, "fallo"); } finally { ocupado(boton, false); actualizar(); }
   };
+  async function cambiarVista(nueva) {
+    if (nueva === vista) return;
+    if (nueva === "xml") { await aplicarCambios(); area.value = xml; }
+    else if (area.value !== xml) { const previo = xml; xml = area.value; try { await cargarDocumento(); } catch (e) { xml = previo; throw e; } }
+    vista = nueva;
+    $$("[data-v]", caja).forEach((t) => t.setAttribute("aria-selected", String(t.dataset.v === vista)));
+    $(".hoja-marco", caja).classList.toggle("oculto", vista !== "doc");
+    area.classList.toggle("oculto", vista !== "xml");
+    $(".ir-seccion", caja).classList.toggle("oculto", vista !== "doc");
+    $(".doc-ayuda", caja).classList.toggle("oculto", vista !== "doc");
+    estado(est, "");
+  }
+  $$("[data-v]", caja).forEach((t) => t.addEventListener("click", () =>
+    accion(t, "", () => cambiarVista(t.dataset.v)).then(() => { if (est.className === "fallo") est.textContent = `No se puede mostrar el documento: ${est.textContent}`; })));
+
   b("validar").addEventListener("click", (e) => accion(e.target, "Validando…", async () => {
-    const v = await api("/api/validar", { contenido: area.value });
-    rep.innerHTML = pintarReporte(v);
-    estado(est, pendiente() ? "Validado sin guardar." : "");
+    rep.innerHTML = pintarReporte(await api("/api/validar", { contenido: await textoActual() }));
+    estado(est, pendiente() ? "Validado (los cambios aún no están guardados)." : "Validado.");
   }));
   const guardar = async () => {
-    const g = await api("/api/xml/guardar", { ruta: r.ruta_xml, contenido: area.value });
-    guardado = area.value;
+    const contenido = await textoActual();
+    const g = await api("/api/xml/guardar", { ruta: r.ruta_xml, contenido });
+    guardado = contenido;
+    $$(".editado", hoja).forEach((x) => x.classList.remove("editado"));
     rep.innerHTML = pintarReporte(g.reporte);
-    estado(est, "Cambios guardados. El PDF anterior, si existe, no se actualiza hasta generarlo de nuevo.");
+    estado(est, "Cambios guardados en el XML. Genere el PDF de nuevo para que los incluya.", "ok-texto");
   };
   b("guardar").addEventListener("click", (e) => accion(e.target, "Guardando…", guardar));
+  b("descartar").addEventListener("click", (e) => accion(e.target, "Descartando…", async () => {
+    if (!confirm("¿Descartar los cambios sin guardar y volver al XML guardado?")) return estado(est, "");
+    xml = guardado; area.value = guardado;
+    await cargarDocumento();
+    estado(est, "Cambios descartados.");
+  }));
   b("pdf").addEventListener("click", (e) => accion(e.target, "Generando el PDF…", async () => {
     if (pendiente()) {
-      if (!confirm("Hay cambios sin guardar en el XML.\n\n¿Guardarlos y generar el PDF con ellos?")) return estado(est, "Hay cambios sin guardar.");
+      if (!confirm("Hay cambios sin guardar.\n\n¿Guardarlos y generar el PDF con ellos?")) return estado(est, "Hay cambios sin guardar.");
       await guardar();
     }
     const p = await api("/api/xml/pdf", { ruta: r.ruta_xml, raster: (typeof raster === "function" ? raster() : raster) || "" });
     verPdf(p.ruta_pdf);
     estado(est, `PDF generado: ${p.ruta_pdf}${p.advertencias.length ? " — " + p.advertencias.join(" ") : ""}`);
   }));
-  b("copiar").addEventListener("click", async (e) => { await navigator.clipboard.writeText(area.value); e.target.textContent = "Copiado"; });
+  b("copiar").addEventListener("click", (e) => accion(e.target, "", async () => {
+    await navigator.clipboard.writeText(await textoActual());
+    estado(est, "XML copiado al portapapeles.");
+  }));
+  cargarDocumento().catch((e) => { hoja.innerHTML = `<p class="fallo">No se pudo armar la vista de documento: ${esc(e.message)}. Use la vista XML.</p>`; });
 }
 function pintarResultado(r) {
   const caja = $("#resultado");
@@ -397,8 +730,9 @@ function pintarResultado(r) {
   const mini = r.ruta_miniatura ? `<img class="mini" alt="Miniatura de la ortoimagen" src="/api/miniatura?ruta=${encodeURIComponent(r.ruta_miniatura)}&t=${Date.now()}">` : "";
   caja.innerHTML = `<h2>Metadato generado</h2>
     <div class="dos-col"><div>
-      <p class="rutas">${esc(r.ruta_xml)}${r.ruta_miniatura ? `<br>${esc(r.ruta_miniatura)}` : ""}${r.ruta_pdf ? `<br>${esc(r.ruta_pdf)}` : ""}</p>
       ${pintarReporte(r.reporte)}${avisos}
+      <details class="archivos"><summary>Archivos generados</summary>
+        <p class="rutas">${esc(r.ruta_xml)}${r.ruta_miniatura ? `<br>${esc(r.ruta_miniatura)}` : ""}${r.ruta_pdf ? `<br>${esc(r.ruta_pdf)}` : ""}</p></details>
       <div class="acciones-linea"><button type="button" class="sec" id="btn-abrir">Abrir carpeta de salida</button></div>
     </div>${mini}</div>
     <div class="caja-editor"></div>`;
@@ -449,52 +783,31 @@ $$(".pestanas button").forEach((b) => b.addEventListener("click", () => {
   $$(".vista").forEach((v) => v.classList.toggle("oculto", v.id !== `vista-${b.dataset.vista}`));
 }));
 
-// ------------------------------------------------------------------ explorador de archivos
-const dlg = $("#explorador");
-let exp = { tipo: "raster", destino: null };
-const TITULOS = { raster: "Seleccionar la ortoimagen (GeoTIFF)", limite: "Seleccionar el polígono límite", carpeta: "Seleccionar la carpeta de salida", xml: "Seleccionar un archivo XML",
-  gdb: "Seleccionar la base de datos vectorial (.gdb o .gpkg)", insumo: "Seleccionar la ortoimagen, el MDT o la GDB" };
-const tamano = (b) => b == null ? "" : b > 1073741824 ? `${num(b / 1073741824, 1)} GB` : b > 1048576 ? `${num(b / 1048576, 1)} MB` : `${num(b / 1024, 0)} KB`;
-function elegir(ruta) {
-  exp.destino.value = ruta;
-  dlg.close();
-  exp.destino.dispatchEvent(new Event("change", { bubbles: true }));
-}
-async function navegar(ruta) {
-  const lista = $("#exp-lista");
-  try {
-    const d = await api(`/api/explorar?tipo=${exp.tipo}&ruta=${encodeURIComponent(ruta)}`);
-    $("#exp-ruta").value = d.ruta;
-    $("#exp-subir").dataset.ruta = d.padre ?? "";
-    $("#exp-subir").disabled = d.padre === null;
-    lista.innerHTML = "";
-    const item = (texto, derecha, clase, alHacerClic) => {
-      const li = document.createElement("li"), b = document.createElement("button");
-      b.type = "button"; b.className = clase;
-      b.innerHTML = `<span>${esc(texto)}</span><span class="tenue">${esc(derecha)}</span>`;
-      b.addEventListener("click", alHacerClic); li.append(b); lista.append(li);
-    };
-    for (const a of d.accesos) item(`★ ${a.nombre}`, a.ruta, "", () => navegar(a.ruta));
-    for (const c of d.carpetas) item(`📁 ${c.nombre}`, "", "", () => navegar(c.ruta));
-    for (const a of d.archivos) item(a.nombre, tamano(a.tamano), "archivo", () => elegir(a.ruta));
-    if (!lista.children.length) lista.innerHTML = `<li class="vacio">No hay ${exp.tipo === "carpeta" ? "subcarpetas" : "archivos compatibles"} aquí.</li>`;
-    $("#exp-elegir").classList.toggle("oculto", exp.tipo !== "carpeta" || !d.ruta);
-    $("#exp-aviso").textContent = "";
-  } catch (e) { $("#exp-aviso").textContent = e.message; }
-}
-document.addEventListener("click", (e) => {
+// ------------------------------------------------------------------ selector de Windows
+// El navegador no entrega rutas completas: el servidor local abre el selector nativo y devuelve la ruta.
+const CLAVE_CARPETA = "metadatos-ultima-carpeta";
+const carpetaDe = (ruta) => ruta.replace(/[\\/][^\\/]*$/, "").replace(/^([A-Za-z]:)$/, "$1\\");
+document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-examinar]");
   if (!b) return;
-  exp = { tipo: b.dataset.examinar, destino: b.dataset.para.startsWith("#") ? $(b.dataset.para) : form.elements[b.dataset.para] };
-  $("#exp-titulo").textContent = TITULOS[exp.tipo];
-  dlg.showModal();
-  const actual = exp.destino.value.trim() || form.elements.raster.value.trim() || OPC.carpeta_inicial;
-  navegar(actual).then(() => { if ($("#exp-aviso").textContent) navegar(OPC.carpeta_inicial); });
+  const tipo = b.dataset.examinar;
+  const destino = b.dataset.para.startsWith("#") ? $(b.dataset.para) : form.elements[b.dataset.para];
+  let ultima = "";
+  try { ultima = localStorage.getItem(CLAVE_CARPETA) || ""; } catch { /* opcional */ }
+  const inicial = [destino.value, form.elements.raster.value, form.elements.gdb.value, form.elements.limite.value,
+    ultima, form.elements.carpeta_salida.value].map((x) => x.trim()).find(Boolean) || "";
+  const aviso = destino.form === form ? $("#estado") : $("#estado-validar");
+  ocupado(b, true); estado(aviso, "Elija en la ventana de Windows que se abrió…");
+  try {
+    const { ruta } = await api("/api/dialogo", { tipo, inicial });
+    estado(aviso, "");
+    if (!ruta) return;
+    try { localStorage.setItem(CLAVE_CARPETA, tipo === "carpeta" ? ruta : carpetaDe(ruta)); } catch { /* opcional */ }
+    destino.value = ruta;
+    destino.dispatchEvent(new Event("input", { bubbles: true }));
+    destino.dispatchEvent(new Event("change", { bubbles: true }));
+  } catch (err) { estado(aviso, err.message, "fallo"); } finally { ocupado(b, false); }
 });
-$("#exp-subir").addEventListener("click", (e) => navegar(e.currentTarget.dataset.ruta));
-$("#exp-ir").addEventListener("click", () => navegar($("#exp-ruta").value.trim()));
-$("#exp-ruta").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); navegar(e.target.value.trim()); } });
-$("#exp-elegir").addEventListener("click", () => elegir($("#exp-ruta").value));
 for (const nombre of ["raster", "gdb", "limite"]) form.elements[nombre].addEventListener("change", analizar);
 
 iniciar().catch((e) => estado($("#estado"), `No se pudo iniciar la interfaz: ${e.message}`, "fallo"));

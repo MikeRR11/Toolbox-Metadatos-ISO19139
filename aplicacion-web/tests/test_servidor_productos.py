@@ -25,7 +25,7 @@ def _texto(ruta) -> str:
 def test_catalogos_por_producto(cliente):
     opc = cliente.get("/api/opciones").json()
     assert set(opc["productos"]) == {"orto", "mdt", "gdb"} and len(opc["sensores"]) >= 50
-    assert opc["productos"]["mdt"]["categorias"] == ["elevation"] and "restitucion" in opc["productos"]["gdb"]["modos_captura"]
+    assert opc["productos"]["mdt"]["categorias"][0] == "elevation" and "restitucion" in opc["productos"]["gdb"]["modos_captura"]
 
 
 def test_mdt_por_la_api(cliente, datos_mdt):  # noqa: F811

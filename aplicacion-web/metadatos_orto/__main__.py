@@ -8,6 +8,8 @@ import webbrowser
 
 import uvicorn
 
+from . import igac
+
 
 def _puerto_libre(preferido: int) -> int:
     for puerto in range(preferido, preferido + 20):
@@ -27,6 +29,7 @@ def main() -> None:
     print(f"\n  Metadatos ISO 19139 de ortoimágenes\n  Abra {url} en su navegador (Ctrl+C para detener)\n")
     if not opciones.sin_navegador:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+    igac.actualizar_en_segundo_plano()
     uvicorn.run("metadatos_orto.servidor:app", host="127.0.0.1", port=puerto, log_level="warning")
 
 

@@ -15,7 +15,18 @@ _MINUSCULAS = {"de", "del", "la", "las", "los", "y", "e", "o", "u", "el"}
 
 @lru_cache(maxsize=1)
 def _datos() -> dict:
-    return json.loads(DATOS.read_text(encoding="utf-8"))
+    """DIVIPOLA incluida en la aplicación, completada y actualizada con la copia local del IGAC si existe."""
+    from . import igac  # importación diferida: igac usa este módulo
+    d = json.loads(DATOS.read_text(encoding="utf-8"))
+    n = igac.nombres()
+    d["departamentos"].update({c: v.upper() for c, v in n["departamento"].items() if c not in d["departamentos"]})
+    d["municipios"].update({c: v.upper() for c, v in n["municipio"].items()})
+    d["centros_poblados"].update({c: v.upper() for c, v in n["centro_poblado"].items()})
+    return d
+
+
+def recargar() -> None:
+    _datos.cache_clear()
 
 
 def nombre_propio(texto: str, conservar_inicial: bool = True) -> str:
