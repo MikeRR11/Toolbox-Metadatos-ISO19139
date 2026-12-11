@@ -1,6 +1,6 @@
 # Toolbox de Generación de Metadatos ISO 19139
 
-> Esta rama conserva el toolbox de ArcGIS Pro. La aplicación web, que genera los metadatos y su PDF sin ArcGIS, está en la rama [`main`](https://github.com/MikeRR11/Toolbox-Metadatos-ISO19139/tree/main).
+> ¿Sin ArcGIS? La aplicación web [GeoOpen-Metadata](https://github.com/MikeRR11/GeoOpen-Metadata) genera los metadatos ISO 19139 y su PDF de ortoimagen, MDT, MDS y bases de datos vectoriales.
 
 Toolbox para ArcGIS Pro que automatiza la generación de metadatos de ortoimágenes y Modelos Digitales del Terreno (MDT) según los estándares ISO 19139 e ISO 19115. Desarrollado como trabajo de grado de la Especialización en Sistemas de Información Geográfica, Universidad Distrital Francisco José de Caldas.
 
